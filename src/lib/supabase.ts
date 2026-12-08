@@ -1,22 +1,14 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { toDatabaseCategorySlug } from '../data/categories';
 
-// Support both Next.js and Vite environment variable naming conventions
-const SUPABASE_URL = 
-  import.meta.env.VITE_SUPABASE_URL || 
-  import.meta.env.NEXT_PUBLIC_SUPABASE_URL || '';
-
-const SUPABASE_ANON_KEY = 
-  import.meta.env.VITE_SUPABASE_ANON_KEY || 
-  import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 
-  '';
+const SUPABASE_URL = import.meta.env.SUPABASE_URL || '';
+const PUBLISHABLE_KEY = import.meta.env.PUBLISHABLE_KEY || '';
 
 // Check if valid client credentials are provided
 export const isSupabaseConfigured = Boolean(
-  SUPABASE_URL && 
-  SUPABASE_ANON_KEY && 
-  SUPABASE_ANON_KEY !== 'your-anon-key-here' &&
-  SUPABASE_ANON_KEY.length > 20
+  SUPABASE_URL &&
+  PUBLISHABLE_KEY &&
+  PUBLISHABLE_KEY.length > 20
 );
 
 // Instantiate Supabase client safely with persistence
@@ -25,7 +17,7 @@ let client: SupabaseClient | null = null;
 export const getSupabaseClient = (): SupabaseClient => {
   if (!isSupabaseConfigured) throw new Error('Supabase is not configured.');
   if (!client) {
-    client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    client = createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,

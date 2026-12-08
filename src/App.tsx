@@ -308,7 +308,7 @@ export default function App() {
     let active = true;
     const loadEvents = async () => {
       if (!isSupabaseConfigured) {
-        setEventsLoadError('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to load events.');
+        setEventsLoadError('Supabase is not configured. Add SUPABASE_URL and PUBLISHABLE_KEY to load events.');
         return;
       }
       const session = await supabaseService.getCurrentSession();
