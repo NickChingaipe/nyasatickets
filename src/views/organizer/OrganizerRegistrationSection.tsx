@@ -44,6 +44,7 @@ export const OrganizerRegistrationSection: React.FC<OrganizerRegistrationSection
   const [website, setWebsite] = useState(application.website);
   const [description, setDescription] = useState(application.description);
   const [documents, setDocuments] = useState(application.documents);
+  const [documentType, setDocumentType] = useState('supporting_document');
   const [isSavedFeedback, setIsSavedFeedback] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -78,7 +79,9 @@ export const OrganizerRegistrationSection: React.FC<OrganizerRegistrationSection
       id: result.path!,
       name: file.name,
       size: `${(file.size / 1024).toFixed(0)} KB`,
+      sizeBytes: file.size,
       type: file.type || 'Document',
+      documentType,
       uploadedAt: new Date().toISOString(),
       fileUrl: result.path
     }]);
@@ -378,8 +381,21 @@ export const OrganizerRegistrationSection: React.FC<OrganizerRegistrationSection
                   Upload PDF or JPG copies of Certificate of Incorporation, MRA Tax Clearance, and Director IDs.
                 </p>
               </div>
+            </div>
 
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2a0e33] hover:bg-[#391444] border border-[#521c64] text-xs text-white font-medium cursor-pointer">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                value={documentType}
+                onChange={(e) => setDocumentType(e.target.value)}
+                aria-label="Document type"
+                className="px-3 py-2 rounded-xl bg-[#1f0c26] border border-[#3e174b] text-white text-xs"
+              >
+                <option value="supporting_document">Other supporting document</option>
+                <option value="certificate_of_incorporation">Certificate of Incorporation</option>
+                <option value="tax_clearance">MRA Tax Clearance</option>
+                <option value="director_id">Director ID</option>
+              </select>
+              <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#2a0e33] hover:bg-[#391444] border border-[#521c64] text-xs text-white font-medium cursor-pointer">
                 <Upload className="w-3.5 h-3.5 text-[#a78bfa]" />
                 <span>Upload Document</span>
                 <input
@@ -398,7 +414,7 @@ export const OrganizerRegistrationSection: React.FC<OrganizerRegistrationSection
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Paperclip className="w-4 h-4 text-[#8b7bff] shrink-0" />
                     <span className="font-semibold text-white truncate">{doc.name}</span>
-                    <span className="text-[#8c7895] text-[10px]">({doc.size} · Uploaded {doc.uploadedAt})</span>
+                    <span className="text-[#8c7895] text-[10px]">({doc.documentType || doc.type} · {doc.size} · Uploaded {doc.uploadedAt})</span>
                   </div>
 
                   <button

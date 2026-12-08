@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { toDatabaseCategorySlug } from '../data/categories';
 
 // Support both Next.js and Vite environment variable naming conventions
 const SUPABASE_URL = 
@@ -96,13 +97,25 @@ export const supabaseService = {
   async getUserRole(userId: string) {
     if (!isSupabaseConfigured) return null;
     try {
-      const { data, error } = await getSupabaseClient()
+      const client = getSupabaseClient();
+      const { data, error } = await client
         .from('user_roles')
         .select('role')
         .eq('user_id', userId)
         .maybeSingle();
       if (error) throw error;
-      return data?.role || null;
+      if (data?.role === 'admin') return data.role;
+
+      const { data: membership, error: membershipError } = await client
+        .from('organizer_members')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('status', 'active')
+        .in('role', ['owner', 'admin', 'event_manager'])
+        .limit(1)
+        .maybeSingle();
+      if (membershipError) throw membershipError;
+      return membership ? 'organizer' : data?.role || null;
     } catch (err) {
       console.warn('Supabase getUserRole error:', err);
       return null;
@@ -117,10 +130,30 @@ export const supabaseService = {
     notification_email: boolean;
     notification_sms: boolean;
     saved_event_ids: string[];
+    preferred_payment: 'airtel_money' | 'tnm_mpamba' | 'card';
   }) {
     if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' };
     try {
-      const { error } = await getSupabaseClient()
+      const client = getSupabaseClient();
+      const { data: authData, error: authError } = await client.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user || authData.user.id !== userId) {
+        throw new Error('You can only update your own profile.');
+      }
+      const { error: metadataError } = await client.auth.updateUser({
+        data: {
+          full_name: updates.full_name,
+          phone: updates.phone,
+          city: updates.city,
+          bio: updates.bio,
+          notification_email: updates.notification_email,
+          notification_sms: updates.notification_sms,
+          saved_event_ids: updates.saved_event_ids,
+          preferred_payment: updates.preferred_payment
+        }
+      });
+      if (metadataError) throw metadataError;
+      const { error } = await client
         .from('profiles')
         .upsert({
           id: userId,
@@ -128,10 +161,7 @@ export const supabaseService = {
           phone: updates.phone
         }, { onConflict: 'id' });
       if (error) throw error;
-        return {
-          success: true,
-          warning: 'The current profiles table only stores display name and phone. City, bio, notification preferences, and saved events are not persisted.'
-        };
+      return { success: true };
     } catch (err) {
       console.warn('Supabase updateProfile error:', err);
       return { success: false, error: err instanceof Error ? err.message : 'Profile update failed.' };
@@ -235,11 +265,12 @@ export const supabaseService = {
   async fetchOrganizerApplication() {
     if (!isSupabaseConfigured) return { success: false, data: null, error: 'Supabase is not configured.' };
     try {
-      const { data: authData, error: authError } = await getSupabaseClient().auth.getUser();
+      const client = getSupabaseClient();
+      const { data: authData, error: authError } = await client.auth.getUser();
       if (authError) throw authError;
       if (!authData.user) throw new Error('Sign in to load your organizer application.');
 
-      const { data, error } = await getSupabaseClient()
+      const { data, error } = await client
         .from('organizer_applications')
         .select('*')
         .eq('applicant_id', authData.user.id)
@@ -247,7 +278,21 @@ export const supabaseService = {
         .limit(1)
         .maybeSingle();
       if (error) throw error;
-      return { success: true, data, error: null };
+      const { data: documentRows, error: documentsError } = data?.id
+        ? await client.from('organizer_documents').select('*').eq('application_id', data.id).order('uploaded_at', { ascending: false })
+        : { data: [], error: null };
+      if (documentsError) throw documentsError;
+      const documents = (documentRows || []).map(document => ({
+        id: String(document.id),
+        name: document.original_filename || 'Uploaded document',
+        size: `${Math.ceil(Number(document.file_size_bytes || 0) / 1024)} KB`,
+        sizeBytes: Number(document.file_size_bytes || 0),
+        type: document.mime_type || 'Document',
+        documentType: document.document_type,
+        uploadedAt: document.uploaded_at || '',
+        fileUrl: document.storage_path
+      }));
+      return { success: true, data: data ? { ...data, documents } : { status: 'draft', documents }, error: null };
     } catch (err) {
       console.warn('Supabase fetchOrganizerApplication error:', err);
       return { success: false, data: null, error: err instanceof Error ? err.message : 'Could not load organizer application.' };
@@ -255,6 +300,7 @@ export const supabaseService = {
   },
 
   async submitOrganizerApplication(application: {
+    application_id?: string;
     display_name: string;
     legal_name: string;
     organizer_type: string;
@@ -269,6 +315,14 @@ export const supabaseService = {
       twitter?: string;
     };
     description: string | null;
+    documents: {
+      id: string;
+      document_type?: string;
+      storage_path: string;
+      original_filename: string;
+      mime_type: string;
+      file_size_bytes: number;
+    }[];
   }) {
     if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' };
     try {
@@ -286,9 +340,8 @@ export const supabaseService = {
       if (authError) throw authError;
       if (!authData.user) throw new Error('Sign in before submitting an organizer application.');
 
-      const { data, error } = await getSupabaseClient()
-        .from('organizer_applications')
-        .insert({
+      const client = getSupabaseClient();
+      const values = {
           applicant_id: authData.user.id,
           display_name: application.display_name.trim(),
           legal_name: application.legal_name.trim(),
@@ -299,15 +352,78 @@ export const supabaseService = {
           address: application.address?.trim() || null,
           website: application.website?.trim() || null,
           social_links: application.social_links || {},
-          description: application.description?.trim() || null
-        })
-        .select('*')
-        .single();
+          description: application.description?.trim() || null,
+          status: 'submitted'
+      };
+      const applicationQuery = application.application_id
+        ? client.from('organizer_applications').update(values)
+          .eq('id', application.application_id)
+          .eq('applicant_id', authData.user.id)
+        : client.from('organizer_applications').insert(values);
+      const { data, error } = await applicationQuery.select('*').single();
       if (error) throw error;
-      return { success: true, data };
+      const documentRows = application.documents
+        .filter(document => document.id === document.storage_path)
+        .map(document => ({
+          application_id: data.id,
+          document_type: document.document_type || 'supporting_document',
+          storage_path: document.storage_path,
+          original_filename: document.original_filename,
+          mime_type: document.mime_type || null,
+          file_size_bytes: document.file_size_bytes || null
+        }));
+      let savedDocuments: any[] = [];
+      if (documentRows.length) {
+        const { data: insertedDocuments, error: documentsError } = await client
+          .from('organizer_documents')
+          .insert(documentRows)
+          .select('*');
+        if (documentsError) throw documentsError;
+        savedDocuments = insertedDocuments || [];
+      }
+      const documents = application.documents.map(document => {
+        const savedDocument = savedDocuments.find(saved => saved.storage_path === document.storage_path);
+        return savedDocument ? { ...document, id: String(savedDocument.id) } : document;
+      });
+      return { success: true, data: { ...data, documents } };
     } catch (err) {
       console.warn('Supabase submitOrganizerApplication error:', err);
       return { success: false, error: err instanceof Error ? err.message : 'Could not submit organizer application.' };
+    }
+  },
+
+  async uploadOrganizerEventImage(userId: string, file: File) {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' };
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      return { success: false, error: 'Choose a JPEG, PNG, or WebP image.' };
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return { success: false, error: 'Event images must be 5 MB or smaller.' };
+    }
+    try {
+      const client = getSupabaseClient();
+      const { data: authData, error: authError } = await client.auth.getUser();
+      if (authError) throw authError;
+      if (!authData.user || authData.user.id !== userId) {
+        throw new Error('Sign in with the organizer account to upload event images.');
+      }
+
+      const filename = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const path = `${userId}/${crypto.randomUUID()}-${filename}`;
+      const { data, error } = await client.storage
+        .from('event-images')
+        .upload(path, file, {
+          upsert: false,
+          contentType: file.type,
+          cacheControl: '3600'
+        });
+      if (error) throw error;
+      const { data: publicUrl } = client.storage.from('event-images').getPublicUrl(data.path);
+      return { success: true, path: data.path, url: publicUrl.publicUrl };
+    } catch (err) {
+      console.warn('Supabase uploadOrganizerEventImage error:', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Event image upload failed.' };
     }
   },
 
@@ -336,6 +452,11 @@ export const supabaseService = {
         .from('organizer-documents')
         .remove([path]);
       if (error) throw error;
+      const { error: documentError } = await getSupabaseClient()
+        .from('organizer_documents')
+        .delete()
+        .eq('storage_path', path);
+      if (documentError) throw documentError;
       return { success: true };
     } catch (err) {
       console.warn('Supabase deleteOrganizerDocument error:', err);
@@ -372,9 +493,10 @@ export const supabaseService = {
       const categoryQuery = await getSupabaseClient()
         .from('event_categories')
         .select('id')
-        .eq('slug', String(eventFields.category || '').toLowerCase())
+        .eq('slug', toDatabaseCategorySlug(String(eventFields.category || '')))
         .maybeSingle();
       if (categoryQuery.error) throw categoryQuery.error;
+      if (!categoryQuery.data) throw new Error('The selected event category is not configured in Supabase.');
       const startAt = toTimestamp(eventFields.start_date, eventFields.start_time);
       const endAt = toTimestamp(eventFields.end_date, eventFields.end_time);
       if (!startAt || !endAt) throw new Error('Event start and end dates are required.');
@@ -440,9 +562,10 @@ export const supabaseService = {
       const categoryQuery = await getSupabaseClient()
         .from('event_categories')
         .select('id')
-        .eq('slug', String(eventFields.category || '').toLowerCase())
+        .eq('slug', toDatabaseCategorySlug(String(eventFields.category || '')))
         .maybeSingle();
       if (categoryQuery.error) throw categoryQuery.error;
+      if (!categoryQuery.data) throw new Error('The selected event category is not configured in Supabase.');
       const values = {
         category_id: categoryQuery.data?.id || null,
         title: eventFields.title,
@@ -532,6 +655,98 @@ export const supabaseService = {
     } catch (err) {
       console.warn('Supabase fetchOrganizerStaff error:', err);
       return { success: false, data: null, error: err instanceof Error ? err.message : 'Could not load event staff.' };
+    }
+  },
+
+  async fetchAdminDashboard() {
+    if (!isSupabaseConfigured) return { success: false, data: null, error: 'Supabase is not configured.' };
+    try {
+      const client = getSupabaseClient();
+      const [
+        profilesResult,
+        organizersResult,
+        eventsResult,
+        applicationsResult,
+        ordersResult,
+        eventReviewsResult,
+        applicationReviewsResult
+      ] = await Promise.all([
+        client.from('profiles').select('id', { count: 'exact', head: true }),
+        client.from('organizers').select('id', { count: 'exact', head: true }),
+        client.from('events')
+          .select('*, venues(*), event_categories(*), event_ticket_types(*)')
+          .order('created_at', { ascending: false }),
+        client.from('organizer_applications').select('*').order('created_at', { ascending: false }),
+        client.from('orders').select('total, status').in('status', ['confirmed', 'paid']),
+        client.from('event_reviews').select('*').order('created_at', { ascending: false }),
+        client.from('organizer_application_reviews').select('*').order('created_at', { ascending: false })
+      ]);
+      const queryError = profilesResult.error || organizersResult.error || eventsResult.error
+        || applicationsResult.error || ordersResult.error || eventReviewsResult.error || applicationReviewsResult.error;
+      if (queryError) throw queryError;
+
+      const events = eventsResult.data || [];
+      const applications = applicationsResult.data || [];
+      const applicationIds = applications.map(application => application.id);
+      const { data: documentRows, error: documentsError } = applicationIds.length
+        ? await client.from('organizer_documents').select('*').in('application_id', applicationIds)
+        : { data: [], error: null };
+      if (documentsError) throw documentsError;
+      const documentsWithUrls = await Promise.all((documentRows || []).map(async document => {
+        const { data, error } = await client.storage
+          .from('organizer-documents')
+          .createSignedUrl(document.storage_path, 300);
+        return {
+          ...document,
+          signed_url: error ? null : data.signedUrl,
+          signed_url_error: error?.message || null
+        };
+      }));
+      const documentsByApplication = new Map<string, typeof documentsWithUrls>();
+      documentsWithUrls.forEach(document => {
+        const applicationId = String(document.application_id);
+        const existing = documentsByApplication.get(applicationId) || [];
+        existing.push(document);
+        documentsByApplication.set(applicationId, existing);
+      });
+      const applicationsWithDocuments = applications.map(application => ({
+        ...application,
+        documents: documentsByApplication.get(String(application.id)) || []
+      }));
+      const grossTicketSalesMWK = (ordersResult.data || []).reduce((total, order) => (
+        order.status === 'confirmed' || order.status === 'paid'
+          ? total + Number(order.total || 0)
+          : total
+      ), 0);
+
+      return {
+        success: true,
+        data: {
+          metrics: {
+            totalCustomers: profilesResult.count || 0,
+            totalOrganizers: organizersResult.count || 0,
+            totalEvents: events.length,
+            publishedEvents: events.filter(event => event.status === 'published').length,
+            pendingEventApprovals: events.filter(event => event.status === 'pending_approval').length,
+            pendingOrganizers: applications.filter(application => (
+              application.status === 'submitted' || application.status === 'under_review'
+            )).length,
+            grossTicketSalesMWK
+          },
+          events,
+          applications: applicationsWithDocuments,
+          eventReviews: eventReviewsResult.data || [],
+          applicationReviews: applicationReviewsResult.data || []
+        },
+        error: null
+      };
+    } catch (err) {
+      console.warn('Supabase fetchAdminDashboard error:', err);
+      return {
+        success: false,
+        data: null,
+        error: err instanceof Error ? err.message : 'Could not load admin dashboard.'
+      };
     }
   },
 

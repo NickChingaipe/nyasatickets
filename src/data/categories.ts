@@ -1,4 +1,30 @@
-import { CategoryInfo } from '../types';
+import { CategoryInfo, EventCategory } from '../types';
+
+const DATABASE_CATEGORY_SLUG_BY_ID: Record<string, string> = {
+  music: 'music-concerts',
+  cultural: 'festivals',
+  theatre: 'arts-culture',
+  nightlife: 'nightlife',
+  sports: 'sports',
+  conferences: 'conferences'
+};
+
+const CATEGORY_ID_BY_DATABASE_SLUG: Record<string, EventCategory> = {
+  'music-concerts': 'music',
+  festivals: 'cultural',
+  'arts-culture': 'theatre',
+  nightlife: 'nightlife',
+  sports: 'sports',
+  conferences: 'conferences'
+};
+
+export const toDatabaseCategorySlug = (categoryId: string): string =>
+  DATABASE_CATEGORY_SLUG_BY_ID[categoryId.toLowerCase()] || categoryId.toLowerCase();
+
+export const toAppCategoryId = (databaseSlug: string): string => {
+  const normalizedSlug = databaseSlug.toLowerCase();
+  return CATEGORY_ID_BY_DATABASE_SLUG[normalizedSlug] || normalizedSlug;
+};
 
 export const EVENT_CATEGORIES: CategoryInfo[] = [
   {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   ShieldCheck, 
   Building, 
@@ -23,6 +23,116 @@ import {
   UserProfile,
 } from '../../types';
 import { isSupabaseConfigured, supabaseService } from '../../lib/supabase';
+import { toAppCategoryId } from '../../data/categories';
+
+const relation = (value: any) => Array.isArray(value) ? value[0] || {} : value || {};
+
+const mapAdminEvent = (row: any): OrganizerEvent => {
+  const venue = relation(row.venues);
+  const category = relation(row.event_categories);
+  const tiers = (row.event_ticket_types || []).map((tier: any) => ({
+    id: String(tier.id),
+    eventId: String(tier.event_id || row.id),
+    name: tier.name || '',
+    description: tier.description || '',
+    priceMWK: Number(tier.price ?? tier.price_mwk ?? 0),
+    currency: 'MWK' as const,
+    totalQuantity: Number(tier.quantity_total ?? tier.quantity ?? 0),
+    soldQuantity: Number(tier.quantity_sold ?? tier.sold_quantity ?? 0),
+    reservedQuantity: Number(tier.quantity_reserved ?? tier.reserved_quantity ?? 0),
+    minPerOrder: Number(tier.min_per_order || 1),
+    maxPerOrder: Number(tier.max_per_order || 10),
+    salesStartDate: String(tier.sales_start_at || tier.sales_start_date || '').slice(0, 10),
+    salesEndDate: String(tier.sales_end_at || tier.sales_end_date || '').slice(0, 10),
+    active: tier.is_active ?? tier.active ?? true
+  }));
+  const startsAt = row.starts_at ? new Date(row.starts_at) : null;
+  const endsAt = row.ends_at ? new Date(row.ends_at) : null;
+  const doorsAt = row.doors_open_at ? new Date(row.doors_open_at) : null;
+  const eventStatus = ['draft', 'pending_approval', 'approved', 'published', 'rejected', 'cancelled'].includes(row.status)
+    ? row.status
+    : 'draft';
+
+  return {
+    id: String(row.id),
+    organizationId: String(row.organizer_id || ''),
+    title: row.title || '',
+    tagline: row.short_description || row.tagline || '',
+    description: row.description || '',
+    category: ['music', 'cultural', 'theatre', 'nightlife', 'sports', 'conferences'].includes(category.slug || category.name || row.category)
+      ? category.slug || category.name || row.category
+      : 'music',
+    city: venue.city || row.city || '',
+    venueId: String(row.venue_id || venue.id || ''),
+    venueName: venue.name || row.venue_name || '',
+    startDate: startsAt && !Number.isNaN(startsAt.getTime())
+      ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Blantyre' }).format(startsAt)
+      : '',
+    startTime: startsAt && !Number.isNaN(startsAt.getTime())
+      ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Blantyre', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(startsAt)
+      : '',
+    endDate: endsAt && !Number.isNaN(endsAt.getTime())
+      ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Blantyre' }).format(endsAt)
+      : '',
+    endTime: endsAt && !Number.isNaN(endsAt.getTime())
+      ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Blantyre', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(endsAt)
+      : '',
+    doorsOpen: doorsAt && !Number.isNaN(doorsAt.getTime())
+      ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Blantyre', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(doorsAt)
+      : row.doors_open || '',
+    ageRestriction: row.age_restriction ? `${row.age_restriction}+` : '',
+    status: eventStatus,
+    statusNotes: row.status_notes || row.review_feedback || '',
+    image: row.cover_image_path || row.image_url || '',
+    ticketsSold: tiers.reduce((sum: number, tier: any) => sum + tier.soldQuantity, 0),
+    capacity: tiers.reduce((sum: number, tier: any) => sum + tier.totalQuantity, 0),
+    grossRevenueMWK: 0,
+    tiers,
+    createdAt: row.created_at || '',
+    updatedAt: row.updated_at || ''
+  };
+};
+
+const mapAdminApplication = (row: any): OrganizerApplication => ({
+  id: String(row.id),
+  organizationName: row.display_name || '',
+  legalName: row.legal_name || '',
+  organizationType: row.organizer_type || '',
+  registrationNumber: row.registration_number || '',
+  email: row.contact_email || '',
+  phone: row.contact_phone || '',
+  physicalAddress: row.address || '',
+  city: row.city || '',
+  website: row.website || '',
+  socialLinks: row.social_links || {},
+  description: row.description || '',
+  documents: (row.documents || []).map((document: any) => {
+    const sizeBytes = Number(document.file_size_bytes || 0);
+    return {
+      id: String(document.id),
+      name: document.original_filename || 'Uploaded document',
+      size: `${Math.ceil(sizeBytes / 1024)} KB`,
+      sizeBytes,
+      type: document.mime_type || 'Document',
+      documentType: document.document_type || 'supporting_document',
+      uploadedAt: document.uploaded_at || '',
+      fileUrl: document.signed_url || undefined,
+      documentError: document.signed_url_error || undefined
+    };
+  }),
+  status: row.status || 'submitted',
+  submittedAt: row.created_at || '',
+  reviewedAt: row.reviewed_at || undefined,
+  reviewFeedback: row.admin_notes || row.review_feedback || undefined,
+  reviewedBy: row.reviewed_by || undefined
+});
+
+const formatTimestamp = (value: string) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat('en-MW', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+};
 
 interface AdminPortalViewProps {
   currentUser: UserProfile;
@@ -54,8 +164,85 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const [moderationEvents, setModerationEvents] = useState<OrganizerEvent[]>([]);
   const [eventReviewHistory, setEventReviewHistory] = useState<EventReviewRecord[]>([]);
   const [activityLogs, setActivityLogs] = useState<any[]>([]);
+  const [dashboardLoadError, setDashboardLoadError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [refreshIndex, setRefreshIndex] = useState(0);
 
   const isAdminUser = currentUser.role === 'admin' || currentUser.role === 'super_admin' || currentUser.isAdmin;
+
+  useEffect(() => {
+    if (!isAdminUser) return;
+    let active = true;
+    const loadDashboard = async () => {
+      setIsLoading(true);
+      const result = await supabaseService.fetchAdminDashboard();
+      if (!active) return;
+      if (!result.success || !result.data) {
+        setDashboardLoadError(result.error || 'Could not load admin dashboard.');
+        setIsLoading(false);
+        return;
+      }
+
+      const events = result.data.events || [];
+      const applications = result.data.applications || [];
+      const eventById = new Map(events.map((event: any) => [String(event.id), event]));
+      const applicationById = new Map(applications.map((application: any) => [String(application.id), application]));
+      setMetrics(result.data.metrics);
+      setModerationEvents(events.map(mapAdminEvent));
+      setApplications(applications.map(mapAdminApplication));
+      setEventReviewHistory((result.data.eventReviews || [])
+        .filter((review: any) => ['approved', 'rejected'].includes(String(review.new_status).toLowerCase()))
+        .map((review: any) => {
+          const event = eventById.get(String(review.event_id));
+          return {
+            id: String(review.id),
+            eventId: String(review.event_id),
+            eventTitle: event?.title || '',
+            organizerName: event?.organizer_name || '',
+            reviewerName: 'Administrator',
+            status: String(review.new_status).toLowerCase() === 'approved' ? 'approved' : 'rejected',
+            reason: review.notes || '',
+            reviewedAt: formatTimestamp(review.created_at || '')
+          };
+        }));
+      setOrganizerReviewHistory((result.data.applicationReviews || [])
+        .filter((review: any) => ['approved', 'rejected'].includes(String(review.new_status).toLowerCase()))
+        .map((review: any) => {
+          const application = applicationById.get(String(review.application_id));
+          return {
+            id: String(review.id),
+            applicationId: String(review.application_id),
+            organizationName: application?.display_name || '',
+            reviewerName: 'Administrator',
+            status: String(review.new_status).toLowerCase() === 'approved' ? 'approved' : 'rejected',
+            reason: review.notes || '',
+            reviewedAt: formatTimestamp(review.created_at || '')
+          };
+        }));
+      setActivityLogs([
+        ...events.map((row: any) => ({
+          id: `event-${row.id}`,
+          title: 'Event record',
+          description: row.title || 'An event record changed.',
+          timestamp: formatTimestamp(row.updated_at || row.created_at || ''),
+          type: 'event',
+          date: new Date(row.updated_at || row.created_at || 0).getTime()
+        })),
+        ...applications.map((row: any) => ({
+          id: `application-${row.id}`,
+          title: 'Organizer application record',
+          description: row.display_name || 'An organizer application changed.',
+          timestamp: formatTimestamp(row.updated_at || row.created_at || ''),
+          type: 'organizer',
+          date: new Date(row.updated_at || row.created_at || 0).getTime()
+        }))
+      ].sort((a, b) => b.date - a.date).slice(0, 8));
+      setDashboardLoadError(null);
+      setIsLoading(false);
+    };
+    void loadDashboard();
+    return () => { active = false; };
+  }, [isAdminUser, refreshIndex]);
 
   // Handle Application Approval
   const handleApproveApplication = (applicationId: string, notes?: string) => {
@@ -70,6 +257,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       }
       return app;
     }));
+    setRefreshIndex(index => index + 1);
     onShowToast('Organizer application approved.');
   };
 
@@ -86,6 +274,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       }
       return app;
     }));
+    setRefreshIndex(index => index + 1);
     onShowToast('Organizer application rejected.');
   };
 
@@ -102,6 +291,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       return evt;
     }));
 
+    setRefreshIndex(index => index + 1);
     onShowToast('Event approved and published.');
   };
 
@@ -118,6 +308,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       return evt;
     }));
 
+    setRefreshIndex(index => index + 1);
     onShowToast('Event rejected.');
   };
 
@@ -160,6 +351,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {dashboardLoadError && (
+        <p role="alert" className="rounded-xl border border-rose-800 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+          Admin data could not be loaded from Supabase: {dashboardLoadError}
+        </p>
+      )}
+      {isLoading && (
+        <p role="status" className="rounded-xl border border-[#381643] bg-[#170a1c] px-4 py-3 text-sm text-[#cbbbd3]">
+          Loading platform data from Supabase...
+        </p>
+      )}
       {/* Top Admin Navigation & Backend Health Ribbon */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-2xl bg-[#170a1c] border border-[#34143d]">
         <div className="flex items-center gap-3">

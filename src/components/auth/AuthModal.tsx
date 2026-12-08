@@ -40,21 +40,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const role = userRole || 'customer';
     const userMetadata = user.user_metadata || {};
     const fullName = row.display_name || row.full_name || row.name || userMetadata.full_name || userMetadata.name || '';
+    const savedEventIds = row.saved_event_ids ?? userMetadata.saved_event_ids;
+    const preferredPaymentValue = row.preferred_payment ?? userMetadata.preferred_payment;
+    const preferredPayment: UserProfile['preferredPayment'] = preferredPaymentValue === 'tnm_mpamba' || preferredPaymentValue === 'card'
+      ? preferredPaymentValue
+      : 'airtel_money';
     const loggedProfile: UserProfile = {
       id: user.id,
       name: String(fullName),
       email: user.email || fallbackEmail,
-      phone: row.phone || '',
-      city: row.city || '',
+      phone: row.phone || (typeof userMetadata.phone === 'string' ? userMetadata.phone : ''),
+      city: row.city || (typeof userMetadata.city === 'string' ? userMetadata.city : ''),
       avatar: String(fullName).substring(0, 2).toUpperCase(),
       role,
       isOrganizer: role === 'organizer',
       isAdmin: role === 'admin' || role === 'super_admin',
-      bio: row.bio || '',
-      notificationEmail: row.notification_email ?? true,
-      notificationSms: row.notification_sms ?? false,
-      savedEventIds: row.saved_event_ids || [],
-      preferredPayment: row.preferred_payment || 'airtel_money'
+      bio: row.bio || (typeof userMetadata.bio === 'string' ? userMetadata.bio : ''),
+      notificationEmail: typeof row.notification_email === 'boolean'
+        ? row.notification_email
+        : typeof userMetadata.notification_email === 'boolean' ? userMetadata.notification_email : true,
+      notificationSms: typeof row.notification_sms === 'boolean'
+        ? row.notification_sms
+        : typeof userMetadata.notification_sms === 'boolean' ? userMetadata.notification_sms : false,
+      savedEventIds: Array.isArray(savedEventIds)
+        ? savedEventIds.filter((eventId): eventId is string => typeof eventId === 'string')
+        : [],
+      preferredPayment
     };
 
     onLoginSuccess(loggedProfile);
@@ -150,7 +161,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         bio: '',
         notification_email: true,
         notification_sms: false,
-        saved_event_ids: []
+        saved_event_ids: [],
+        preferred_payment: 'airtel_money'
       });
       if (!profileResult.success) {
         throw new Error(profileResult.error || 'Your account was created, but we could not finish setting up your profile.');

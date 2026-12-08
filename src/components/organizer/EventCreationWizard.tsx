@@ -19,9 +19,11 @@ import {
 import { OrganizerEvent, OrganizerTicketTier, Venue, EventCategory } from '../../types';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
+import { supabaseService } from '../../lib/supabase';
 
 interface EventCreationWizardProps {
   venues: Venue[];
+  userId?: string;
   initialEvent?: OrganizerEvent;
   onClose: () => void;
   onSubmitEvent: (event: Partial<OrganizerEvent>, submitForApproval: boolean) => boolean | Promise<boolean>;
@@ -29,6 +31,7 @@ interface EventCreationWizardProps {
 
 export const EventCreationWizard: React.FC<EventCreationWizardProps> = ({
   venues,
+  userId,
   initialEvent,
   onClose,
   onSubmitEvent
@@ -45,6 +48,8 @@ export const EventCreationWizard: React.FC<EventCreationWizardProps> = ({
   const [tagline, setTagline] = useState(initialEvent?.tagline || '');
   const [description, setDescription] = useState(initialEvent?.description || '');
   const [selectedImage, setSelectedImage] = useState(initialEvent?.image || '');
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
 
   // Step 3: Date & Time
   const [startDate, setStartDate] = useState(initialEvent?.startDate || '');
@@ -66,6 +71,35 @@ export const EventCreationWizard: React.FC<EventCreationWizardProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const selectedVenue = venues.find(v => v.id === selectedVenueId);
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!userId) {
+      setImageUploadError('Sign in with an organizer account to upload event images.');
+      return;
+    }
+
+    setImageUploadError(null);
+    setIsUploadingImage(true);
+    try {
+      const result = await supabaseService.uploadOrganizerEventImage(userId, file);
+      if (!result.success || !result.url) {
+        setImageUploadError(result.error || 'Could not upload this event image.');
+        return;
+      }
+
+      setSelectedImage(result.url);
+    } finally {
+      e.target.value = '';
+      setIsUploadingImage(false);
+    }
+  };
+
+  const handleClose = () => {
+    if (isUploadingImage) return;
+    onClose();
+  };
 
   // Step navigation validation
   const handleNext = () => {
@@ -209,9 +243,10 @@ export const EventCreationWizard: React.FC<EventCreationWizardProps> = ({
           </div>
 
           <button
-            onClick={onClose}
+            onClick={() => void handleClose()}
             className="p-2 rounded-xl text-[#9f8fa9] hover:text-white hover:bg-[#250d2e] transition-colors cursor-pointer"
             title="Cancel"
+            disabled={isUploadingImage}
           >
             <X className="w-5 h-5" />
           </button>
@@ -353,8 +388,31 @@ export const EventCreationWizard: React.FC<EventCreationWizardProps> = ({
                 />
               </div>
 
+              <div className="space-y-3">
+                <label className="block text-[#a491ae] mb-1 font-medium">Upload Cover Image</label>
+                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2a0e33] hover:bg-[#391444] border border-[#521c64] text-xs text-white font-medium cursor-pointer">
+                  <Upload className="w-4 h-4 text-[#a78bfa]" />
+                  <span>{isUploadingImage ? 'Uploading...' : 'Choose JPEG, PNG, or WebP (max 5 MB)'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleImageUpload}
+                    disabled={isUploadingImage}
+                    className="hidden"
+                  />
+                </label>
+                {imageUploadError && <p role="alert" className="text-xs text-rose-300">{imageUploadError}</p>}
+                {selectedImage && (
+                  <img
+                    src={selectedImage}
+                    alt="Event cover preview"
+                    className="w-full max-h-56 rounded-xl object-cover border border-[#3f184e]"
+                  />
+                )}
+              </div>
+
               <div>
-                <label className="block text-[#a491ae] mb-1 font-medium">Cover Image URL</label>
+                <label className="block text-[#a491ae] mb-1 font-medium">Or provide a Cover Image URL</label>
                 <input
                   type="url"
                   value={selectedImage}
@@ -648,8 +706,8 @@ export const EventCreationWizard: React.FC<EventCreationWizardProps> = ({
             <Button
               variant="ghost"
               size="md"
-              onClick={onClose}
-              disabled={isSaving}
+              onClick={() => void handleClose()}
+              disabled={isSaving || isUploadingImage}
             >
               Cancel
             </Button>

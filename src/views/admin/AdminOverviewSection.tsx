@@ -76,13 +76,13 @@ export const AdminOverviewSection: React.FC<AdminOverviewSectionProps> = ({
         {/* Customers */}
         <div className="p-4 rounded-2xl bg-[#170a1c] border border-[#32133b] space-y-1 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#9c89a7]">Customers</span>
+            <span className="text-[11px] font-semibold text-[#9c89a7]">Registered profiles</span>
             <Users className="w-4 h-4 text-[#8b7bff]" />
           </div>
           <p className="text-xl sm:text-2xl font-mono font-bold text-white tabular-nums">
             {metrics.totalCustomers.toLocaleString()}
           </p>
-          <span className="text-[10px] text-[#8e7a96] block">Registered users</span>
+          <span className="text-[10px] text-[#8e7a96] block">User profiles in Supabase</span>
         </div>
 
         {/* Organizers */}
@@ -187,18 +187,18 @@ export const AdminOverviewSection: React.FC<AdminOverviewSectionProps> = ({
         </div>
       </div>
 
-      {/* 4. Recent Platform Activity Stream */}
+      {/* 4. Recent backend records */}
       <div className="p-5 sm:p-6 rounded-3xl bg-[#170a1c] border border-[#32133b] space-y-4 shadow-xl">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-[#8b7bff]" />
-            <h3 className="text-base font-display font-bold text-white">Recent Platform Activity</h3>
+            <h3 className="text-base font-display font-bold text-white">Recent platform records</h3>
           </div>
-          <span className="text-xs text-[#9f8fa9]">System-wide audit trail</span>
+          <span className="text-xs text-[#9f8fa9]">Events and organizer applications</span>
         </div>
 
         <div className="divide-y divide-[#260f2d]">
-          {recentActivity.map((log) => (
+          {recentActivity.length ? recentActivity.map((log) => (
             <div key={log.id} className="py-3.5 flex items-start justify-between gap-4 text-xs">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
@@ -217,7 +217,9 @@ export const AdminOverviewSection: React.FC<AdminOverviewSectionProps> = ({
               </div>
               <span className="text-[10px] text-[#7d6c85] font-mono shrink-0">{log.timestamp}</span>
             </div>
-          ))}
+          )) : (
+            <p className="py-6 text-center text-xs text-[#8e7a96]">No event or organizer records yet.</p>
+          )}
         </div>
       </div>
     </div>

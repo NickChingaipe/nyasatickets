@@ -33,7 +33,7 @@ export interface EventItem {
   title: string;
   tagline: string;
   description: string;
-  category: EventCategory;
+  category: string;
   categoryLabel: string;
   city: 'Lilongwe' | 'Blantyre' | 'Mzuzu' | 'Mangochi' | 'Zomba' | 'Salima';
   venue: string;
@@ -151,7 +151,7 @@ export interface OrganizerEvent {
   title: string;
   tagline: string;
   description: string;
-  category: EventCategory;
+  category: string;
   city: string;
   venueId: string;
   venueName: string;
@@ -199,6 +199,9 @@ export interface OrganizerApplication {
     type: string;
     uploadedAt: string;
     fileUrl?: string;
+    documentError?: string;
+    documentType?: string;
+    sizeBytes?: number;
   }[];
   status: ApplicationStatus;
   submittedAt: string;

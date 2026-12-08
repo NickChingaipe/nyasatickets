@@ -256,7 +256,7 @@ export const AdminOrganizerVerificationSection: React.FC<AdminOrganizerVerificat
                       </div>
                       <div className="col-span-2 pt-1 border-t border-[#2c1034] flex items-center justify-between text-[11px]">
                         <span className="text-[#867490]">Submitted: {app.submittedAt}</span>
-                        <span className="text-[#a78bfa] font-medium">{app.documents.length} verified documents</span>
+                        <span className="text-[#a78bfa] font-medium">{app.documents.length} uploaded documents</span>
                       </div>
                     </div>
 
@@ -434,7 +434,7 @@ export const AdminOrganizerVerificationSection: React.FC<AdminOrganizerVerificat
                   <FileText className="w-4 h-4 text-[#8b7bff]" />
                   Uploaded Verification Documents ({selectedApplication.documents.length})
                 </span>
-                <span className="text-[10px] text-emerald-400 font-mono">Metadata Validated</span>
+                <span className="text-[10px] text-[#9c89a7] font-mono">Linked to application</span>
               </div>
 
               <div className="space-y-2">
@@ -450,15 +450,26 @@ export const AdminOrganizerVerificationSection: React.FC<AdminOrganizerVerificat
                       <div>
                         <p className="font-semibold text-white">{doc.name}</p>
                         <p className="text-[10px] text-[#9c89a7]">
-                          {doc.type} • {doc.size} • Uploaded {doc.uploadedAt}
+                          {doc.documentType || doc.type} • {doc.size} • Uploaded {doc.uploadedAt}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-950/80 text-emerald-300 border border-emerald-800">
-                        Signed & Verified
-                      </span>
+                      {doc.fileUrl ? (
+                        <a
+                          href={doc.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] bg-[#2a0e33] text-[#d8c7e2] border border-[#521c64] hover:text-white"
+                        >
+                          Open file <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-[10px] text-rose-300">
+                          {doc.documentError || 'File link unavailable'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))}

@@ -20,6 +20,7 @@ import { LegalModal } from './components/modals/LegalModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { isSupabaseConfigured, supabaseService } from './lib/supabase';
 import { EventItem, EventCategory, TicketBooking, TicketTier, UserProfile } from './types';
+import { toAppCategoryId } from './data/categories';
 import { CheckCircle2, X } from 'lucide-react';
 
 const mapEventRow = (row: Record<string, any>): EventItem => {
@@ -57,7 +58,7 @@ const mapEventRow = (row: Record<string, any>): EventItem => {
     title: row.title || row.name || '',
     tagline: row.short_description || row.tagline || '',
     description: row.description || '',
-    category: (category?.slug || category?.name || row.category || 'music').toLowerCase(),
+    category: toAppCategoryId(String(category?.slug || category?.name || row.category || 'music')),
     categoryLabel: category?.name || row.category || 'Events',
     city: venue?.city || row.city || '',
     venue: venue?.name || row.venue_name || row.venue || '',
@@ -190,7 +191,8 @@ export default function App() {
       bio: userProfile.bio || '',
       notification_email: userProfile.notificationEmail,
       notification_sms: userProfile.notificationSms,
-      saved_event_ids: savedEventIds
+      saved_event_ids: savedEventIds,
+      preferred_payment: userProfile.preferredPayment
     });
     if (!result.success) {
       showToast(result.error || 'Could not save this event.');
@@ -271,7 +273,8 @@ export default function App() {
       bio: nextProfile.bio || '',
       notification_email: nextProfile.notificationEmail,
       notification_sms: nextProfile.notificationSms,
-      saved_event_ids: nextProfile.savedEventIds
+      saved_event_ids: nextProfile.savedEventIds,
+      preferred_payment: nextProfile.preferredPayment
     });
     if (!result.success) {
       showToast(result.error || 'Could not update your profile.');
@@ -315,21 +318,32 @@ export default function App() {
         const role = await supabaseService.getUserRole(session.user.id) || 'customer';
         const metadata = session.user.user_metadata || {};
         const name = row.display_name || row.full_name || row.name || metadata.full_name || metadata.name || '';
+        const savedEventIds = row.saved_event_ids ?? metadata.saved_event_ids;
+        const preferredPaymentValue = row.preferred_payment ?? metadata.preferred_payment;
+        const preferredPayment: UserProfile['preferredPayment'] = preferredPaymentValue === 'tnm_mpamba' || preferredPaymentValue === 'card'
+          ? preferredPaymentValue
+          : 'airtel_money';
         const loggedInProfile: UserProfile = {
           id: session.user.id,
           name,
           email: session.user.email || '',
-          phone: row.phone || metadata.phone || '',
-          city: row.city || metadata.city || '',
+          phone: row.phone || (typeof metadata.phone === 'string' ? metadata.phone : ''),
+          city: row.city || (typeof metadata.city === 'string' ? metadata.city : ''),
           avatar: name.substring(0, 2).toUpperCase(),
           role,
           isOrganizer: role === 'organizer',
           isAdmin: role === 'admin' || role === 'super_admin',
-          bio: row.bio || '',
-          notificationEmail: row.notification_email ?? true,
-          notificationSms: row.notification_sms ?? false,
-          savedEventIds: row.saved_event_ids || [],
-          preferredPayment: row.preferred_payment || 'airtel_money'
+          bio: row.bio || (typeof metadata.bio === 'string' ? metadata.bio : ''),
+          notificationEmail: typeof row.notification_email === 'boolean'
+            ? row.notification_email
+            : typeof metadata.notification_email === 'boolean' ? metadata.notification_email : true,
+          notificationSms: typeof row.notification_sms === 'boolean'
+            ? row.notification_sms
+            : typeof metadata.notification_sms === 'boolean' ? metadata.notification_sms : false,
+          savedEventIds: Array.isArray(savedEventIds)
+            ? savedEventIds.filter((eventId): eventId is string => typeof eventId === 'string')
+            : [],
+          preferredPayment
         };
         setUserProfile(loggedInProfile);
         void loadCustomerTickets(session.user.id, loggedInProfile);

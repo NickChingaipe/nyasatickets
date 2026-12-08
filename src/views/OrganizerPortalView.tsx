@@ -29,6 +29,7 @@ import { OrganizerAttendeesStaffSection } from './organizer/OrganizerAttendeesSt
 import { OrganizerAnalyticsSection } from './organizer/OrganizerAnalyticsSection';
 import { OrganizerRegistrationSection } from './organizer/OrganizerRegistrationSection';
 import { EventCreationWizard } from '../components/organizer/EventCreationWizard';
+import { toAppCategoryId } from '../data/categories';
 import { VenueManagerModal } from '../components/organizer/VenueManagerModal';
 import { TicketTierModal } from '../components/organizer/TicketTierModal';
 import { StaffInviteModal } from '../components/organizer/StaffInviteModal';
@@ -118,7 +119,7 @@ const mapOrganizerEvent = (row: any): OrganizerEvent => {
     title: row.title || '',
     tagline: row.tagline || '',
     description: row.description || '',
-    category: (category.slug || category.name || row.category || 'music').toLowerCase(),
+    category: toAppCategoryId(String(category.slug || category.name || row.category || 'music')),
     city: venue.city || row.city || '',
     venueId: String(row.venue_id || venue.id || ''),
     venueName: venue.name || row.venue_name || '',
@@ -152,7 +153,7 @@ const mapVenue = (row: any): Venue => ({
 });
 
 const mapApplication = (row: any): OrganizerApplication => ({
-  id: String(row.id),
+  id: row.id ? String(row.id) : undefined,
   organizationName: row.display_name || '',
   legalName: row.legal_name || '',
   organizationType: row.organizer_type || '',
@@ -164,7 +165,19 @@ const mapApplication = (row: any): OrganizerApplication => ({
   website: row.website || '',
   socialLinks: row.social_links || {},
   description: row.description || '',
-  documents: [],
+  documents: (row.documents || []).map((document: any) => {
+    const sizeBytes = Number(document.sizeBytes ?? document.file_size_bytes ?? 0);
+    return {
+      id: String(document.id),
+      name: document.name || document.original_filename || 'Uploaded document',
+      size: document.size || `${Math.ceil(sizeBytes / 1024)} KB`,
+      sizeBytes,
+      type: document.type || document.mime_type || 'Document',
+      documentType: document.documentType || document.document_type || 'supporting_document',
+      uploadedAt: document.uploadedAt || document.uploaded_at || '',
+      fileUrl: document.fileUrl || document.storage_path
+    };
+  }),
   status: row.status || 'draft',
   submittedAt: row.created_at || '',
   reviewedAt: row.reviewed_at || undefined,
@@ -595,6 +608,7 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
                 return false;
               }
               const result = await supabaseService.submitOrganizerApplication({
+                application_id: updated.id,
                 display_name: updated.organizationName,
                 legal_name: updated.legalName,
                 organizer_type: updated.organizationType,
@@ -604,7 +618,15 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
                 address: updated.physicalAddress || null,
                 website: updated.website,
                 social_links: updated.socialLinks || {},
-                description: updated.description || null
+                description: updated.description || null,
+                documents: updated.documents.map(document => ({
+                  id: document.id,
+                  document_type: document.documentType,
+                  storage_path: document.fileUrl || document.id,
+                  original_filename: document.name,
+                  mime_type: document.type,
+                  file_size_bytes: document.sizeBytes || 0
+                }))
               });
               if (!result.success || !result.data) {
                 showNotification(result.error || 'Could not submit organizer application.');
@@ -622,6 +644,7 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
       {showCreateWizard && (
         <EventCreationWizard
           venues={venues}
+          userId={currentUser.id}
           initialEvent={editingEvent || undefined}
           onClose={() => { setShowCreateWizard(false); setEditingEvent(null); }}
           onSubmitEvent={handleEventCreated}
