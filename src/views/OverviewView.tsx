@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Landmark, 
   MapPin, 
@@ -18,6 +18,12 @@ import { EventCard } from '../components/events/EventCard';
 import { SectionHeader } from '../components/common/SectionHeader';
 import { Button } from '../components/common/Button';
 
+const HERO_BACKGROUNDS = [
+  '/discover/1.webp',
+  '/discover/2.webp',
+  '/discover/4.webp'
+];
+
 interface OverviewViewProps {
   events: EventItem[];
   onSelectEvent: (event: EventItem) => void;
@@ -35,6 +41,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 }) => {
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>('all');
   const [selectedCityQuick, setSelectedCityQuick] = useState<string>('all');
+  const [heroSlide, setHeroSlide] = useState(0);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      setHeroSlide(current => (current + 1) % HERO_BACKGROUNDS.length);
+    }, 5600);
+
+    return () => window.clearInterval(intervalId);
+  }, [heroSlide]);
 
   const featuredEvent = events.find(e => e.featured) || events[0];
 
@@ -47,7 +62,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     Briefcase: <Briefcase className="w-5 h-5" />
   };
 
-  const cities = [
+  const regions = [
+    { id: 'all', label: 'All' },
     { id: 'Lilongwe', label: 'Lilongwe' },
     { id: 'Blantyre', label: 'Blantyre' },
     { id: 'Mzuzu', label: 'Mzuzu' }
@@ -61,37 +77,92 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   });
 
   return (
-    <div className="space-y-10 max-w-7xl mx-auto">
+    <div className="space-y-8 max-w-7xl mx-auto">
       {/* 1. Welcome Section & Regional Quick Filter */}
-      <div className="relative rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-[#200929] via-[#1a0821] to-[#120516] border border-[#3b1747] overflow-hidden shadow-xl">
-        {/* Subtle decorative glow */}
-        <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-[#4c1d95]/20 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-[#581c87]/20 blur-3xl pointer-events-none" />
+      <section className="relative isolate min-h-[260px] sm:min-h-[280px] lg:min-h-[300px] rounded-3xl border border-white/10 overflow-hidden shadow-xl shadow-[#12051e]/40">
+        <div className="absolute inset-0" aria-hidden="true">
+          {HERO_BACKGROUNDS.map((image, index) => {
+            const isActive = index === heroSlide;
+            return (
+              <img
+                key={image}
+                src={image}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+                style={{
+                  opacity: isActive ? 1 : 0,
+                  transform: isActive ? 'scale(1.05)' : 'scale(1)',
+                  transition: 'opacity 1200ms ease-in-out, transform 5600ms ease-out'
+                }}
+              />
+            );
+          })}
+        </div>
+        <div
+          className="absolute inset-0"
+          aria-hidden="true"
+          style={{
+            background: 'linear-gradient(90deg, rgba(15, 10, 31, 0.92) 0%, rgba(25, 16, 52, 0.72) 55%, rgba(15, 10, 31, 0.35) 100%)'
+          }}
+        />
+        <div
+          className="absolute inset-0 pointer-events-none"
+          aria-hidden="true"
+          style={{
+            background: 'radial-gradient(ellipse at 18% 115%, rgba(232, 121, 249, 0.16), transparent 58%)'
+          }}
+        />
 
-        <div className="relative z-10 max-w-2xl">
-          <h1 className="text-2xl sm:text-4xl font-display font-extrabold text-white tracking-tight leading-tight">
-            Discover Malawi's Most <span className="bg-gradient-to-r from-[#c4b5fd] via-[#8b7bff] to-[#c084fc] bg-clip-text text-transparent">Exciting Live Experiences</span>
-          </h1>
+        <div className="relative z-10 flex min-h-[260px] flex-col justify-center p-6 pb-14 sm:min-h-[280px] sm:p-8 sm:pb-14 lg:min-h-[300px] lg:p-10 lg:pb-14">
+          <div className="max-w-3xl">
+            <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.24em] text-fuchsia-100/80 sm:text-xs">
+              Live across Malawi
+            </p>
+            <h1 className="text-2xl sm:text-4xl font-display font-extrabold text-white tracking-tight leading-tight">
+              Discover Malawi's Most <span className="bg-gradient-to-r from-[#c4b5fd] via-[#8b7bff] to-[#c084fc] bg-clip-text text-transparent">Exciting Live Experiences</span>
+            </h1>
 
-          {/* City Quick Segmented Filter */}
-          <div className="mt-6 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[#8b7796] mr-1">Region:</span>
-            {cities.map((city) => (
-              <button
-                key={city.id}
-                onClick={() => setSelectedCityQuick(selectedCityQuick === city.id ? 'all' : city.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                  selectedCityQuick === city.id
-                    ? 'bg-[#3e347d] text-white shadow-sm border border-[#8b7bff]'
-                    : 'bg-[#250e2d]/80 text-[#baaad1] hover:text-white hover:bg-[#341440] border border-[#431853]'
-                }`}
-              >
-                {city.label}
-              </button>
-            ))}
+            <div className="mt-6 flex flex-wrap items-center gap-2">
+              <span className="mr-1 text-xs font-semibold text-white/75">Region:</span>
+              {regions.map((region) => {
+                const isSelected = selectedCityQuick === region.id;
+                return (
+                  <button
+                    key={region.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedCityQuick(region.id)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-medium backdrop-blur-md transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
+                      isSelected
+                        ? 'border-white/40 bg-white/25 text-white shadow-lg shadow-black/20'
+                        : 'border-white/15 bg-white/10 text-white/85 hover:border-white/30 hover:bg-white/20 hover:text-white'
+                    }`}
+                  >
+                    {region.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
+
+        <div className="absolute bottom-5 right-5 z-20 flex items-center gap-1.5" role="group" aria-label="Hero background images">
+          {HERO_BACKGROUNDS.map((image, index) => (
+            <button
+              key={image}
+              type="button"
+              onClick={() => setHeroSlide(index)}
+              aria-label={`Show background image ${index + 1}`}
+              aria-pressed={heroSlide === index}
+              className={`h-1.5 rounded-full transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                heroSlide === index
+                  ? 'w-6 bg-white shadow-[0_0_10px_rgba(255,255,255,0.65)]'
+                  : 'w-1.5 bg-white/55 hover:bg-white/85'
+              }`}
+            />
+          ))}
+        </div>
+      </section>
 
       {/* 2. Featured Event Spotlight Hero */}
       {featuredEvent && (

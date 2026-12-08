@@ -68,7 +68,8 @@ insert into public.venues (id, organizer_id, name, address, city, country, capac
 values
   ('10000000-0000-4000-8000-000000000001', 'f0000000-0000-4000-8000-000000000001', 'Lilongwe Demo Hall', 'Area 3', 'Lilongwe', 'Malawi', 1500),
   ('10000000-0000-4000-8000-000000000002', 'f0000000-0000-4000-8000-000000000001', 'Blantyre Demo Grounds', 'Mandala', 'Blantyre', 'Malawi', 2500),
-  ('10000000-0000-4000-8000-000000000003', 'f0000000-0000-4000-8000-000000000001', 'Salima Lakeside Demo Venue', 'Senga Bay', 'Salima', 'Malawi', 1800)
+  ('10000000-0000-4000-8000-000000000003', 'f0000000-0000-4000-8000-000000000001', 'Salima Lakeside Demo Venue', 'Senga Bay', 'Salima', 'Malawi', 1800),
+  ('10000000-0000-4000-8000-000000000004', 'f0000000-0000-4000-8000-000000000001', 'Mzuzu Demo Grounds', 'Mzuzu City Centre', 'Mzuzu', 'Malawi', 1200)
 on conflict (id) do update set
   organizer_id = excluded.organizer_id,
   name = excluded.name,
@@ -85,20 +86,24 @@ with seed_events (
   venue_id,
   short_description,
   description,
+  cover_image_path,
   days_ahead,
   start_hour
 ) as (
   values
-    (1, 'local-demo-sound-of-the-city', '[DEMO] Sound of the City', 'music-concerts', '10000000-0000-4000-8000-000000000002'::uuid, 'A sample live music night in Blantyre.', 'Local-only sample event for testing event discovery, details, and checkout.', 14, 18),
-    (2, 'local-demo-lakefront-culture-day', '[DEMO] Lakefront Culture Day', 'festivals', '10000000-0000-4000-8000-000000000003'::uuid, 'A sample celebration of lakeshore culture.', 'Local-only sample festival with a full day of performances and community activities.', 21, 10),
-    (3, 'local-demo-stories-on-stage', '[DEMO] Stories on Stage', 'arts-culture', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample evening of theatre and spoken word.', 'Local-only sample theatre event for testing category browsing and ticket selection.', 28, 19),
-    (4, 'local-demo-blantyre-after-dark', '[DEMO] Blantyre After Dark', 'nightlife', '10000000-0000-4000-8000-000000000002'::uuid, 'A sample late-night DJ showcase.', 'Local-only sample nightlife event with general and VIP ticket options.', 35, 20),
-    (5, 'local-demo-city-run', '[DEMO] City Run and Wellness Day', 'sports', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample community run and outdoor fitness event.', 'Local-only sample sports event for testing event details and ticket availability.', 42, 7),
-    (6, 'local-demo-small-business-forum', '[DEMO] Small Business Forum', 'conferences', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample networking day for local entrepreneurs.', 'Local-only sample conference for testing search, category filters, and checkout.', 49, 9),
-    (7, 'local-demo-acoustic-by-the-lake', '[DEMO] Acoustic by the Lake', 'music-concerts', '10000000-0000-4000-8000-000000000003'::uuid, 'A sample sunset acoustic concert.', 'Local-only sample music event with multiple ticket tiers.', 56, 17),
-    (8, 'local-demo-harvest-and-heritage', '[DEMO] Harvest and Heritage Festival', 'festivals', '10000000-0000-4000-8000-000000000003'::uuid, 'A sample festival of food, dance, and heritage.', 'Local-only sample festival for testing category coverage and ticket inventory.', 63, 11),
-    (9, 'local-demo-lilongwe-stage-night', '[DEMO] Lilongwe Stage Night', 'arts-culture', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample theatre and dance showcase.', 'Local-only sample performance event for testing event cards and details.', 70, 18),
-    (10, 'local-demo-lilongwe-dance-session', '[DEMO] Lilongwe Dance Session', 'nightlife', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample dance night with local DJs.', 'Local-only sample nightlife event for testing the full discovery-to-checkout flow.', 77, 19)
+    (1, 'local-demo-sound-of-the-city', '[DEMO] Sound of the City', 'music-concerts', '10000000-0000-4000-8000-000000000002'::uuid, 'A sample live music night in Blantyre.', 'Local-only sample event for testing event discovery, details, and checkout.', null, 14, 18),
+    (2, 'local-demo-lakefront-culture-day', '[DEMO] Lakefront Culture Day', 'festivals', '10000000-0000-4000-8000-000000000003'::uuid, 'A sample celebration of lakeshore culture.', 'Local-only sample festival with a full day of performances and community activities.', null, 21, 10),
+    (3, 'local-demo-stories-on-stage', '[DEMO] Stories on Stage', 'arts-culture', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample evening of theatre and spoken word.', 'Local-only sample theatre event for testing category browsing and ticket selection.', null, 28, 19),
+    (4, 'local-demo-blantyre-after-dark', '[DEMO] Blantyre After Dark', 'nightlife', '10000000-0000-4000-8000-000000000002'::uuid, 'A sample late-night DJ showcase.', 'Local-only sample nightlife event with general and VIP ticket options.', null, 35, 20),
+    (5, 'local-demo-city-run', '[DEMO] City Run and Wellness Day', 'sports', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample community run and outdoor fitness event.', 'Local-only sample sports event for testing event details and ticket availability.', null, 42, 7),
+    (6, 'local-demo-small-business-forum', '[DEMO] Small Business Forum', 'conferences', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample networking day for local entrepreneurs.', 'Local-only sample conference for testing search, category filters, and checkout.', null, 49, 9),
+    (7, 'local-demo-acoustic-by-the-lake', '[DEMO] Acoustic by the Lake', 'music-concerts', '10000000-0000-4000-8000-000000000003'::uuid, 'A sample sunset acoustic concert.', 'Local-only sample music event with multiple ticket tiers.', null, 56, 17),
+    (8, 'local-demo-harvest-and-heritage', '[DEMO] Harvest and Heritage Festival', 'festivals', '10000000-0000-4000-8000-000000000003'::uuid, 'A sample festival of food, dance, and heritage.', 'Local-only sample festival for testing category coverage and ticket inventory.', null, 63, 11),
+    (9, 'local-demo-lilongwe-stage-night', '[DEMO] Lilongwe Stage Night', 'arts-culture', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample theatre and dance showcase.', 'Local-only sample performance event for testing event cards and details.', null, 70, 18),
+    (10, 'local-demo-lilongwe-dance-session', '[DEMO] Lilongwe Dance Session', 'nightlife', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample dance night with local DJs.', 'Local-only sample nightlife event for testing the full discovery-to-checkout flow.', null, 77, 19),
+    (11, 'local-demo-blantyre-music-night', '[DEMO] Blantyre Music Night', 'music-concerts', '10000000-0000-4000-8000-000000000002'::uuid, 'A sample live music event in Blantyre.', 'Local-only music event using the supplied Blantyre event photo.', 'https://ozykoejzeozdlqsyuuqv.supabase.co/storage/v1/object/public/event-images/10.jpg', 84, 18),
+    (12, 'local-demo-lilongwe-music-live', '[DEMO] Lilongwe Music Live', 'music-concerts', '10000000-0000-4000-8000-000000000001'::uuid, 'A sample live music event in Lilongwe.', 'Local-only music event using the supplied Lilongwe event photo.', 'https://ozykoejzeozdlqsyuuqv.supabase.co/storage/v1/object/public/event-images/11.jpg', 91, 18),
+    (13, 'local-demo-mzuzu-music-sessions', '[DEMO] Mzuzu Music Sessions', 'music-concerts', '10000000-0000-4000-8000-000000000004'::uuid, 'A sample live music event in Mzuzu.', 'Local-only music event using the supplied Mzuzu event photo.', 'https://ozykoejzeozdlqsyuuqv.supabase.co/storage/v1/object/public/event-images/111.jpg', 98, 18)
 ),
 resolved_events as (
   select
@@ -122,6 +127,7 @@ insert into public.events (
   slug,
   short_description,
   description,
+  cover_image_path,
   event_type,
   starts_at,
   ends_at,
@@ -142,6 +148,7 @@ select
   slug,
   short_description,
   description,
+  cover_image_path,
   'physical',
   starts_at,
   starts_at + interval '4 hours',
@@ -161,6 +168,7 @@ on conflict (id) do update set
   slug = excluded.slug,
   short_description = excluded.short_description,
   description = excluded.description,
+  cover_image_path = excluded.cover_image_path,
   event_type = excluded.event_type,
   starts_at = excluded.starts_at,
   ends_at = excluded.ends_at,
@@ -193,7 +201,13 @@ with seed_tiers (event_number, tier_number, name, description, price, quantity_t
     (9, 1, 'General', 'Standard performance seating.', 8000, 220),
     (9, 2, 'Premium', 'Front-row seating.', 15000, 45),
     (10, 1, 'General', 'Standard entry.', 10000, 400),
-    (10, 2, 'VIP', 'Priority entry and reserved area.', 25000, 80)
+    (10, 2, 'VIP', 'Priority entry and reserved area.', 25000, 80),
+    (11, 1, 'General', 'Standard admission.', 12000, 300),
+    (11, 2, 'VIP', 'Priority entry and reserved viewing area.', 25000, 60),
+    (12, 1, 'General', 'Standard admission.', 10000, 350),
+    (12, 2, 'VIP', 'Priority entry and reserved viewing area.', 22000, 70),
+    (13, 1, 'General', 'Standard admission.', 9000, 300),
+    (13, 2, 'VIP', 'Priority entry and reserved viewing area.', 20000, 50)
 )
 insert into public.event_ticket_types (
   id,
