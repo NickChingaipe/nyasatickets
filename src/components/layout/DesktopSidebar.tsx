@@ -9,14 +9,13 @@ import {
   ShieldCheck, 
   PanelLeftClose, 
   PanelLeftOpen, 
-  LayoutGrid,
-  QrCode
+  LayoutGrid
 } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { Badge } from '../common/Badge';
 import { UserProfile } from '../../types';
 
-export type NavTab = 'overview' | 'discover' | 'tickets' | 'profile' | 'scan' | 'organizer' | 'admin';
+export type NavTab = 'overview' | 'discover' | 'tickets' | 'profile' | 'organizer' | 'admin';
 
 interface DesktopSidebarProps {
   currentTab: NavTab;
@@ -66,12 +65,6 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
       icon: User,
       badge: null
     },
-    {
-      id: 'scan' as NavTab,
-      label: 'Scan QR Code',
-      icon: QrCode,
-      badge: null
-    }
   ];
 
   return (

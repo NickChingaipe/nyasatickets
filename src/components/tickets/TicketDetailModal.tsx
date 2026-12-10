@@ -31,8 +31,11 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
 }) => {
   if (!ticket) return null;
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
+  const getStatusBadge = (ticket: TicketBooking) => {
+    if (ticket.status === 'pending_payment' && ticket.paymentStatus === 'failed') {
+      return <Badge variant="danger">Payment Failed</Badge>;
+    }
+    switch (ticket.status) {
       case 'confirmed':
         return <Badge variant="success">Confirmed Pass</Badge>;
       case 'pending_payment':
@@ -82,7 +85,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
           <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#1d0b24] border border-[#34143e]">
             <div>
               <span className="text-[10px] uppercase font-bold text-[#897694] block">Ticket Status</span>
-              <div className="mt-1">{getStatusBadge(ticket.status)}</div>
+              <div className="mt-1">{getStatusBadge(ticket)}</div>
             </div>
             <div className="text-right">
               <span className="text-[10px] uppercase font-bold text-[#897694] block">Booked On</span>
@@ -90,7 +93,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
             </div>
           </div>
 
-          {/* FUTURE QR CODE INTEGRATION PLACEHOLDER (Phase 2 Rule: No fake QR codes) */}
+          {/* QR pass issuance remains separate from payment confirmation. */}
           <div className="p-6 rounded-2xl bg-[#1c0a22] border-2 border-dashed border-[#4c1c5c] text-center space-y-3">
             <div className="w-14 h-14 rounded-2xl bg-[#2a0e33] border border-[#581f6c] flex items-center justify-center text-[#a78bfa] mx-auto shadow-inner">
               <QrCode className="w-7 h-7" />
@@ -99,15 +102,17 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
             <div className="space-y-1 max-w-sm mx-auto">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#381343] text-[#f4d1fd] text-[10px] font-bold uppercase tracking-wider">
                 <Lock className="w-3 h-3 text-[#8b7bff]" />
-                Digital Gate Pass QR — System Placeholder
+                Digital Gate Pass — Not Issued
               </div>
 
               <h4 className="text-sm font-semibold text-white pt-1">
-                Encrypted QR Code Issuance Ready
+                Ticket Pass Details
               </h4>
 
               <p className="text-[11px] text-[#aa98b2] leading-relaxed">
-                Official turnstile scannable QR credentials will be automatically generated upon payment gateway connection in Phase 3.
+                {ticket.status === 'pending_payment'
+                  ? ticket.paymentNotice || 'Approve the mobile-money prompt to confirm your reservation. No scannable pass is issued while payment is pending.'
+                  : 'Payment confirmation is separate from QR pass issuance. A scannable pass is not available yet.'}
               </p>
             </div>
 

@@ -10,7 +10,8 @@ import {
   ShieldCheck, 
   ArrowLeft,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  QrCode
 } from 'lucide-react';
 import { 
   OrganizerEvent, 
@@ -28,6 +29,7 @@ import { OrganizerTicketsSection } from './organizer/OrganizerTicketsSection';
 import { OrganizerAttendeesStaffSection } from './organizer/OrganizerAttendeesStaffSection';
 import { OrganizerAnalyticsSection } from './organizer/OrganizerAnalyticsSection';
 import { OrganizerRegistrationSection } from './organizer/OrganizerRegistrationSection';
+import { ScanQrCodeView } from './ScanQrCodeView';
 import { EventCreationWizard } from '../components/organizer/EventCreationWizard';
 import { toAppCategoryId } from '../data/categories';
 import { VenueManagerModal } from '../components/organizer/VenueManagerModal';
@@ -48,7 +50,8 @@ export type OrganizerPortalTab =
   | 'tickets' 
   | 'attendees' 
   | 'analytics' 
-  | 'registration';
+  | 'registration'
+  | 'scan';
 
 const relation = (value: any) => Array.isArray(value) ? value[0] || {} : value || {};
 
@@ -156,7 +159,17 @@ const mapApplication = (row: any): OrganizerApplication => ({
   id: row.id ? String(row.id) : undefined,
   organizationName: row.display_name || '',
   legalName: row.legal_name || '',
-  organizationType: row.organizer_type || '',
+  organizationType: row.organizer_type === 'company'
+    ? 'Corporate Brand'
+    : row.organizer_type === 'nonprofit'
+      ? 'Cultural Trust / NGO'
+      : row.organizer_type === 'venue'
+        ? 'Venue Operator'
+        : row.organizer_type === 'collective'
+          ? 'Sports Federation'
+          : row.organizer_type === 'individual'
+            ? 'Promoter / Entertainment'
+            : row.organizer_type || '',
   registrationNumber: row.registration_number || '',
   email: row.contact_email || '',
   phone: row.contact_phone || '',
@@ -173,13 +186,13 @@ const mapApplication = (row: any): OrganizerApplication => ({
       size: document.size || `${Math.ceil(sizeBytes / 1024)} KB`,
       sizeBytes,
       type: document.type || document.mime_type || 'Document',
-      documentType: document.documentType || document.document_type || 'supporting_document',
+      documentType: document.documentType || document.document_type || 'national_id',
       uploadedAt: document.uploadedAt || document.uploaded_at || '',
       fileUrl: document.fileUrl || document.storage_path
     };
   }),
   status: row.status || 'draft',
-  submittedAt: row.created_at || '',
+  submittedAt: row.submitted_at || row.created_at || '',
   reviewedAt: row.reviewed_at || undefined,
   reviewFeedback: row.admin_notes || undefined,
   reviewedBy: row.reviewed_by || undefined
@@ -228,7 +241,7 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
   onSelectEvent,
   currentUser
 }) => {
-  const [activeTab, setActiveTab] = useState<OrganizerPortalTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<OrganizerPortalTab>('registration');
 
   // State collections
   const [organizerEvents, setOrganizerEvents] = useState<OrganizerEvent[]>([]);
@@ -270,17 +283,28 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
         supabaseService.fetchOrganizerStaff(currentUser.id!)
       ]);
       if (!active) return;
-      if (!eventResult.success || !venueResult.success || !applicationResult.success || !attendeeResult.success || !staffResult.success) {
-        const error = eventResult.error || venueResult.error || applicationResult.error || attendeeResult.error || staffResult.error;
-        setLoadError(error || 'Organizer workspace data could not be loaded.');
-        return;
+
+      if (applicationResult.data) {
+        const loadedApplication = mapApplication(applicationResult.data);
+        setApplication(loadedApplication);
+        if (loadedApplication.status !== 'approved') setActiveTab('registration');
+      } else {
+        setActiveTab('registration');
       }
-      setOrganizerEvents((eventResult.data || []).map(mapOrganizerEvent));
-      setVenues((venueResult.data || []).map(mapVenue));
-      setAttendees((attendeeResult.data || []).map(mapAttendee));
-      setStaffMembers((staffResult.data || []).map(mapStaff));
-      if (applicationResult.data) setApplication(mapApplication(applicationResult.data));
-      setLoadError(null);
+
+      if (eventResult.success) setOrganizerEvents((eventResult.data || []).map(mapOrganizerEvent));
+      if (venueResult.success) setVenues((venueResult.data || []).map(mapVenue));
+      if (attendeeResult.success) setAttendees((attendeeResult.data || []).map(mapAttendee));
+      if (staffResult.success) setStaffMembers((staffResult.data || []).map(mapStaff));
+
+      const errors = [
+        eventResult.error,
+        venueResult.error,
+        applicationResult.error,
+        attendeeResult.error,
+        staffResult.error
+      ].filter(Boolean);
+      setLoadError(errors.length ? String(errors[0]) : null);
     };
     void loadWorkspace();
     return () => { active = false; };
@@ -291,7 +315,8 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
     setTimeout(() => setToastNotice(null), 3500);
   };
 
-  const canManageEvents = currentUser.role === 'organizer' || currentUser.isOrganizer;
+  const canManageEvents = application.status === 'approved'
+    && (currentUser.role === 'organizer' || currentUser.isOrganizer);
 
   // Event creation handler from 6-step wizard
   const handleEventCreated = async (eventData: Partial<OrganizerEvent>, submitForApproval: boolean): Promise<boolean> => {
@@ -498,14 +523,22 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
     showNotification('Ticket availability updated.');
   };
 
-  const tabs = [
-    { id: 'dashboard' as OrganizerPortalTab, label: 'Overview', icon: LayoutGrid },
-    { id: 'events' as OrganizerPortalTab, label: 'Events & Venues', icon: Calendar },
-    { id: 'tickets' as OrganizerPortalTab, label: 'Tickets & Pricing', icon: Ticket },
-    { id: 'attendees' as OrganizerPortalTab, label: 'Attendees & Staff', icon: Users },
-    { id: 'analytics' as OrganizerPortalTab, label: 'Analytics', icon: BarChart3 },
-    { id: 'registration' as OrganizerPortalTab, label: 'Registration & Verification', icon: ShieldCheck }
-  ];
+  const isApproved = application.status === 'approved';
+  const tabs = isApproved
+    ? [
+        { id: 'dashboard' as OrganizerPortalTab, label: 'Overview', icon: LayoutGrid },
+        { id: 'events' as OrganizerPortalTab, label: 'Events & Venues', icon: Calendar },
+        { id: 'tickets' as OrganizerPortalTab, label: 'Tickets & Pricing', icon: Ticket },
+        { id: 'attendees' as OrganizerPortalTab, label: 'Attendees & Staff', icon: Users },
+        { id: 'analytics' as OrganizerPortalTab, label: 'Analytics', icon: BarChart3 },
+        { id: 'registration' as OrganizerPortalTab, label: 'Registration & Verification', icon: ShieldCheck },
+        ...(canManageEvents
+          ? [{ id: 'scan' as OrganizerPortalTab, label: 'Scan Tickets', icon: QrCode }]
+          : [])
+      ]
+    : [
+        { id: 'registration' as OrganizerPortalTab, label: 'Apply to Become an Organiser', icon: ShieldCheck }
+      ];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
@@ -545,7 +578,7 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
 
       {/* Main Tab Content */}
       <div>
-        {activeTab === 'dashboard' && (
+        {application.status === 'approved' && activeTab === 'dashboard' && (
           <OrganizerDashboardSection
             events={organizerEvents}
             activityLog={activityLog}
@@ -558,7 +591,7 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
           />
         )}
 
-        {activeTab === 'events' && (
+        {application.status === 'approved' && activeTab === 'events' && (
           <OrganizerEventsSection
             events={organizerEvents}
             onOpenCreateWizard={() => { setEditingEvent(null); setShowCreateWizard(true); }}
@@ -574,7 +607,7 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
           />
         )}
 
-        {activeTab === 'tickets' && (
+        {application.status === 'approved' && activeTab === 'tickets' && (
           <OrganizerTicketsSection
             events={organizerEvents}
             onOpenAddTier={(evt) => setTicketTierModalData({ event: evt, tier: null })}
@@ -583,7 +616,7 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
           />
         )}
 
-        {activeTab === 'attendees' && (
+        {application.status === 'approved' && activeTab === 'attendees' && (
           <OrganizerAttendeesStaffSection
             attendees={attendees}
             staffMembers={staffMembers}
@@ -592,11 +625,13 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
           />
         )}
 
-        {activeTab === 'analytics' && (
+        {application.status === 'approved' && activeTab === 'analytics' && (
           <OrganizerAnalyticsSection
             events={organizerEvents}
           />
         )}
+
+        {canManageEvents && activeTab === 'scan' && <ScanQrCodeView />}
 
         {activeTab === 'registration' && (
           <OrganizerRegistrationSection
@@ -611,7 +646,15 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
                 application_id: updated.id,
                 display_name: updated.organizationName,
                 legal_name: updated.legalName,
-                organizer_type: updated.organizationType,
+                  organizer_type: updated.organizationType === 'Corporate Brand'
+                    ? 'company'
+                    : updated.organizationType === 'Cultural Trust / NGO'
+                      ? 'nonprofit'
+                      : updated.organizationType === 'Venue Operator'
+                        ? 'venue'
+                        : updated.organizationType === 'Sports Federation'
+                          ? 'collective'
+                          : 'individual',
                 registration_number: updated.registrationNumber || null,
                 contact_email: updated.email,
                 contact_phone: updated.phone,
@@ -633,6 +676,7 @@ export const OrganizerPortalView: React.FC<OrganizerPortalViewProps> = ({
                 return false;
               }
               setApplication(mapApplication(result.data));
+              setActiveTab('registration');
               showNotification('Organizer application submitted.');
               return true;
             }}

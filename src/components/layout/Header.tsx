@@ -50,8 +50,6 @@ export const Header: React.FC<HeaderProps> = ({
         return 'My Tickets';
       case 'profile':
         return 'My Profile';
-      case 'scan':
-        return 'Scan QR Code';
       case 'organizer':
         return 'Organizer Workspace';
       case 'admin':

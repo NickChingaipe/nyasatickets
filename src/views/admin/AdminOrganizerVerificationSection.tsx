@@ -30,6 +30,12 @@ import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { supabaseService } from '../../lib/supabase';
 
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  national_id: 'National ID',
+  passport: 'Passport',
+  driving_license: 'Driving licence'
+};
+
 interface AdminOrganizerVerificationSectionProps {
   applications: OrganizerApplication[];
   reviewHistory: OrganizerReviewRecord[];
@@ -450,7 +456,7 @@ export const AdminOrganizerVerificationSection: React.FC<AdminOrganizerVerificat
                       <div>
                         <p className="font-semibold text-white">{doc.name}</p>
                         <p className="text-[10px] text-[#9c89a7]">
-                          {doc.documentType || doc.type} • {doc.size} • Uploaded {doc.uploadedAt}
+                          {DOCUMENT_TYPE_LABELS[doc.documentType || ''] || doc.documentType || doc.type} • {doc.size} • Uploaded {doc.uploadedAt}
                         </p>
                       </div>
                     </div>
@@ -557,7 +563,7 @@ export const AdminOrganizerVerificationSection: React.FC<AdminOrganizerVerificat
                   setRejectionReason(e.target.value);
                   setRejectionError('');
                 }}
-                placeholder="e.g. Incomplete MRA Tax Clearance Certificate. The submitted business registration certificate has expired. Please re-upload current credentials."
+                placeholder="e.g. The National ID image is unclear. Please upload a clear, valid identity document."
                 className="w-full p-3 rounded-xl bg-[#200a16] border border-[#4a1725] text-xs text-white placeholder-[#7e5d66] focus:outline-none focus:border-rose-500"
               />
               {rejectionError && (

@@ -14,7 +14,6 @@ import { ProfileView } from './views/ProfileView';
 import { OrganizerPortalView } from './views/OrganizerPortalView';
 import { AdminPortalView } from './views/admin/AdminPortalView';
 import { EventDetailsView } from './views/EventDetailsView';
-import { ScanQrCodeView } from './views/ScanQrCodeView';
 import { CheckoutModal } from './components/checkout/CheckoutModal';
 import { LegalModal } from './components/modals/LegalModal';
 import { AuthModal } from './components/auth/AuthModal';
@@ -97,12 +96,16 @@ const mapOrderRow = (
   const venue = Array.isArray(event.venues) ? event.venues[0] : event.venues || {};
   const itemRows = row.order_items || [];
   const item = Array.isArray(itemRows) ? itemRows[0] || {} : itemRows;
+  const paymentRows = Array.isArray(row.payments) ? row.payments : row.payments ? [row.payments] : [];
+  const payment = [...paymentRows].sort((a, b) =>
+    new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+  )[0];
   const createdAt = row.created_at ? new Date(row.created_at) : new Date();
   const status = row.status === 'confirmed' || row.status === 'paid'
     ? 'confirmed'
     : row.status === 'used' || row.status === 'checked_in'
       ? 'used'
-      : row.status === 'cancelled' || row.status === 'refunded'
+      : row.status === 'cancelled' || row.status === 'refunded' || row.status === 'expired'
         ? 'cancelled'
         : 'pending_payment';
 
@@ -129,8 +132,36 @@ const mapOrderRow = (
     customerPhone: row.customer_phone || customer.phone,
     status,
     purchaseDate: new Intl.DateTimeFormat('en-MW', { dateStyle: 'medium' }).format(createdAt),
-    image: event.cover_image_path || event.image_url || event.image || ''
+    image: event.cover_image_path || event.image_url || event.image || '',
+    paymentId: payment?.id ? String(payment.id) : undefined,
+    paymentStatus: payment?.status ? String(payment.status) : undefined,
+    paymentExpiresAt: row.expires_at ? String(row.expires_at) : undefined,
+    paymentNotice: payment?.status === 'pending'
+      ? 'Approve the mobile-money prompt on your phone. Payment status refreshes automatically.'
+      : payment?.status === 'failed' || payment?.status === 'cancelled'
+        ? 'The mobile-money payment did not complete. You can try checkout again.'
+        : undefined
   };
+};
+
+interface AppHistoryEntry {
+  app: 'nyasatickets';
+  tab: NavTab;
+  eventId: string | null;
+  category: EventCategory | 'all';
+  city: string;
+  searchQuery: string;
+}
+
+const isAppHistoryEntry = (state: unknown): state is AppHistoryEntry => {
+  if (!state || typeof state !== 'object') return false;
+  const entry = state as Record<string, unknown>;
+  return entry.app === 'nyasatickets'
+    && ['overview', 'discover', 'tickets', 'profile', 'organizer', 'admin'].includes(String(entry.tab))
+    && (entry.eventId === null || typeof entry.eventId === 'string')
+    && typeof entry.category === 'string'
+    && typeof entry.city === 'string'
+    && typeof entry.searchQuery === 'string';
 };
 
 export default function App() {
@@ -169,6 +200,55 @@ export default function App() {
   const activeTicketCount = userTickets.filter(ticket => ticket.status === 'confirmed' || ticket.status === 'pending_payment').length;
   const savedEventsList = events.filter(event => userProfile.savedEventIds.includes(event.id));
 
+  const createHistoryEntry = (
+    tab: NavTab,
+    eventId: string | null = null,
+    category: EventCategory | 'all' = filterCategory,
+    city: string = filterCity,
+    query: string = searchQuery
+  ): AppHistoryEntry => ({
+    app: 'nyasatickets',
+    tab,
+    eventId,
+    category,
+    city,
+    searchQuery: query
+  });
+
+  const pushHistoryEntry = (entry: AppHistoryEntry) => {
+    const current = window.history.state;
+    if (isAppHistoryEntry(current)
+      && current.tab === entry.tab
+      && current.eventId === entry.eventId
+      && current.category === entry.category
+      && current.city === entry.city
+      && current.searchQuery === entry.searchQuery) return;
+    window.history.pushState(entry, '', window.location.href);
+  };
+
+  useEffect(() => {
+    if (!isAppHistoryEntry(window.history.state)) {
+      window.history.replaceState(createHistoryEntry('overview'), '', window.location.href);
+    }
+
+    const restoreHistoryEntry = (entry: unknown) => {
+      if (!isAppHistoryEntry(entry)) return;
+      setCurrentTab(entry.tab);
+      setActiveEventDetails(entry.eventId
+        ? events.find(event => event.id === entry.eventId) || null
+        : null);
+      setFilterCategory(entry.category);
+      setFilterCity(entry.city);
+      setSearchQuery(entry.searchQuery);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+
+    restoreHistoryEntry(window.history.state);
+    const handlePopState = (event: PopStateEvent) => restoreHistoryEntry(event.state);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [events]);
+
   const showToast = (message: string) => {
     setToastMessage(message);
     setTimeout(() => setToastMessage(null), 3500);
@@ -203,8 +283,17 @@ export default function App() {
   };
 
   const handleSelectEvent = (event: EventItem) => {
+    pushHistoryEntry(createHistoryEntry(currentTab, event.id));
     setActiveEventDetails(event);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBackFromEvent = () => {
+    if (isAppHistoryEntry(window.history.state) && window.history.state.eventId) {
+      window.history.back();
+      return;
+    }
+    setActiveEventDetails(null);
   };
 
   const handleStartCheckout = (event: EventItem, initialTier?: TicketTier) => {
@@ -222,6 +311,7 @@ export default function App() {
       setIsAuthModalOpen(true);
       return;
     }
+    pushHistoryEntry(createHistoryEntry(tab));
     setActiveEventDetails(null);
     setCurrentTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -240,25 +330,63 @@ export default function App() {
     setTicketsLoadError(null);
   };
 
+  const pendingPaymentIds = userTickets
+    .filter(ticket => ticket.status === 'pending_payment'
+      && ticket.paymentId
+      && ticket.paymentStatus === 'pending'
+      && (!ticket.paymentExpiresAt || new Date(ticket.paymentExpiresAt).getTime() > Date.now()))
+    .map(ticket => ticket.paymentId)
+    .filter((paymentId): paymentId is string => Boolean(paymentId))
+    .join(',');
+
+  useEffect(() => {
+    if (currentTab !== 'tickets' || !userProfile.id || !pendingPaymentIds) return;
+
+    let active = true;
+    let isChecking = false;
+    const paymentIds = pendingPaymentIds.split(',');
+    const checkPayments = async () => {
+      if (isChecking) return;
+      isChecking = true;
+      const results = await Promise.all(
+        paymentIds.map(paymentId => supabaseService.verifyPaychanguPayment(paymentId))
+      );
+      if (active && results.some(result => result.success && result.data?.status !== 'pending')) {
+        await loadCustomerTickets(userProfile.id, userProfile);
+      }
+      isChecking = false;
+    };
+
+    const intervalId = window.setInterval(() => { void checkPayments(); }, 10000);
+    void checkPayments();
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [currentTab, userProfile, pendingPaymentIds]);
+
   const handleOrderConfirmed = (booking: TicketBooking) => {
+    pushHistoryEntry(createHistoryEntry('tickets'));
     setUserTickets(prev => [booking, ...prev]);
     if (userProfile.id) void loadCustomerTickets(userProfile.id);
     setActiveEventDetails(null);
     setCurrentTab('tickets');
-    showToast(booking.paymentNotice?.startsWith('Order created, but')
-      ? booking.paymentNotice
-      : `Order created! Reservation ref #${booking.referenceNumber} is in My Tickets`);
+    showToast(booking.paymentNotice || `Order created! Reservation ref #${booking.referenceNumber} is in My Tickets`);
   };
 
   const handleNavigateToDiscover = (category?: EventCategory, city?: string) => {
+    const nextCategory = category ?? filterCategory;
+    const nextCity = city ?? filterCity;
+    pushHistoryEntry(createHistoryEntry('discover', null, nextCategory, nextCity));
     setActiveEventDetails(null);
-    if (category) setFilterCategory(category);
-    if (city) setFilterCity(city);
+    setFilterCategory(nextCategory);
+    setFilterCity(nextCity);
     setCurrentTab('discover');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSearchSubmit = () => {
+    pushHistoryEntry(createHistoryEntry('discover'));
     setActiveEventDetails(null);
     setCurrentTab('discover');
   };
@@ -300,6 +428,7 @@ export default function App() {
     });
     setUserTickets([]);
     setActiveEventDetails(null);
+    window.history.replaceState(createHistoryEntry('overview'), '', window.location.href);
     setCurrentTab('overview');
     showToast('You have been logged out.');
   };
@@ -393,7 +522,7 @@ export default function App() {
           {activeEventDetails ? (
             <EventDetailsView
               event={activeEventDetails}
-              onBack={() => setActiveEventDetails(null)}
+          onBack={handleBackFromEvent}
               onStartCheckout={handleStartCheckout}
               isSaved={userProfile.savedEventIds.includes(activeEventDetails.id)}
               onToggleSave={handleToggleSaveEvent}
@@ -441,8 +570,6 @@ export default function App() {
                   onLogout={handleLogout}
                 />
               )}
-
-              {currentTab === 'scan' && <ScanQrCodeView />}
 
               {currentTab === 'organizer' && (
                 <OrganizerPortalView
@@ -498,12 +625,15 @@ export default function App() {
           if (action?.type === 'checkout') {
             setCheckoutData({ event: action.event, tier: action.initialTier });
           } else if (action?.type === 'tab') {
+            pushHistoryEntry(createHistoryEntry(action.tab));
             setActiveEventDetails(null);
             setCurrentTab(action.tab);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           } else if (profile.role === 'admin' || profile.role === 'super_admin') {
+            pushHistoryEntry(createHistoryEntry('admin'));
             setCurrentTab('admin');
           } else if (profile.role === 'organizer') {
+            pushHistoryEntry(createHistoryEntry('organizer'));
             setCurrentTab('organizer');
           }
         }}

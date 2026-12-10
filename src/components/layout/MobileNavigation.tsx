@@ -1,8 +1,7 @@
 import React from 'react';
 import { 
   Compass, 
-  Ticket, 
-  QrCode
+  Ticket
 } from 'lucide-react';
 import { NavTab } from './DesktopSidebar';
 
@@ -29,12 +28,6 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({
       label: 'Tickets',
       icon: Ticket,
       badge: activeTicketCount > 0 ? activeTicketCount : null
-    },
-    {
-      id: 'scan' as NavTab,
-      label: 'Scan',
-      icon: QrCode,
-      badge: null
     }
   ];
 

@@ -84,6 +84,9 @@ export interface TicketBooking {
   image: string;
   gateInstructions?: string;
   paymentNotice?: string;
+  paymentId?: string;
+  paymentStatus?: string;
+  paymentExpiresAt?: string;
 }
 
 export type AppRole = 'customer' | 'organizer' | 'admin' | 'super_admin';

@@ -41,6 +41,19 @@ const parseAgeRestriction = (value: unknown): number | null => {
   return match ? Number(match[0]) : null;
 };
 
+const getErrorMessage = (error: unknown, fallback: string): string => {
+  if (error instanceof Error) return error.message;
+  if (
+    typeof error === 'object'
+    && error !== null
+    && 'message' in error
+    && typeof error.message === 'string'
+  ) {
+    return error.message;
+  }
+  return fallback;
+};
+
 /**
  * Service methods mapped directly to the actual Supabase database schema & RPC functions
  */
@@ -189,7 +202,7 @@ export const supabaseService = {
     try {
       const { data, error } = await getSupabaseClient()
         .from('orders')
-        .select('*, events(*, venues(*)), order_items(*)')
+        .select('*, events(*, venues(*)), order_items(*), payments(id, status, created_at)')
         .eq('customer_id', userId)
         .order('created_at', { ascending: false });
       if (error) throw error;
@@ -334,31 +347,105 @@ export const supabaseService = {
 
       const client = getSupabaseClient();
       const values = {
-          applicant_id: authData.user.id,
-          display_name: application.display_name.trim(),
-          legal_name: application.legal_name.trim(),
-          organizer_type: application.organizer_type.trim(),
-          registration_number: application.registration_number?.trim() || null,
-          contact_email: application.contact_email.trim(),
-          contact_phone: application.contact_phone.trim(),
-          address: application.address?.trim() || null,
-          website: application.website?.trim() || null,
-          social_links: application.social_links || {},
-          description: application.description?.trim() || null,
-          status: 'submitted'
+        applicant_id: authData.user.id,
+        display_name: application.display_name.trim(),
+        legal_name: application.legal_name.trim(),
+        organizer_type: application.organizer_type.trim(),
+        registration_number: application.registration_number?.trim() || null,
+        contact_email: application.contact_email.trim(),
+        contact_phone: application.contact_phone.trim(),
+        address: application.address?.trim() || null,
+        website: application.website?.trim() || null,
+        social_links: application.social_links || {},
+        description: application.description?.trim() || null,
+        status: 'submitted',
+        reviewed_by: null,
+        reviewed_at: null,
+        admin_notes: null
       };
-      const applicationQuery = application.application_id
-        ? client.from('organizer_applications').update(values)
+
+      const saveExistingApplication = async (existing: any) => {
+        if (existing.status === 'approved') {
+          throw new Error('Your organizer application has already been approved.');
+        }
+        if (existing.status === 'under_review') return existing;
+
+        const isResubmission = existing.status === 'rejected';
+        const { data: updatedApplication, error: updateError } = await client
+          .from('organizer_applications')
+          .update({
+            ...values,
+            submitted_at: isResubmission
+              ? new Date().toISOString()
+              : existing.submitted_at || existing.created_at
+          })
+          .eq('id', existing.id)
+          .eq('applicant_id', authData.user.id)
+          .select('*')
+          .single();
+        if (updateError) throw updateError;
+        return updatedApplication;
+      };
+
+      let data: any;
+      if (application.application_id) {
+        const { data: existing, error: existingError } = await client
+          .from('organizer_applications')
+          .select('*')
           .eq('id', application.application_id)
           .eq('applicant_id', authData.user.id)
-        : client.from('organizer_applications').insert(values);
-      const { data, error } = await applicationQuery.select('*').single();
-      if (error) throw error;
-      const documentRows = application.documents
-        .filter(document => document.id === document.storage_path)
+          .single();
+        if (existingError) throw existingError;
+        data = await saveExistingApplication(existing);
+      } else {
+        const { data: existing, error: existingError } = await client
+          .from('organizer_applications')
+          .select('*')
+          .eq('applicant_id', authData.user.id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (existingError) throw existingError;
+
+        if (existing) {
+          data = await saveExistingApplication(existing);
+        } else {
+          const { data: insertedApplication, error: insertError } = await client
+            .from('organizer_applications')
+            .insert({ ...values, submitted_at: new Date().toISOString() })
+            .select('*')
+            .single();
+          if (insertError?.code === '23505') {
+            const { data: concurrentApplication, error: retryError } = await client
+              .from('organizer_applications')
+              .select('*')
+              .eq('applicant_id', authData.user.id)
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            if (retryError) throw retryError;
+            if (!concurrentApplication) throw insertError;
+            data = await saveExistingApplication(concurrentApplication);
+          } else {
+            if (insertError) throw insertError;
+            data = insertedApplication;
+          }
+        }
+      }
+
+      const pendingDocuments = application.documents
+        .filter(document => document.id === document.storage_path);
+      const { data: existingDocuments, error: existingDocumentsError } = await client
+        .from('organizer_documents')
+        .select('storage_path')
+        .eq('application_id', data.id);
+      if (existingDocumentsError) throw existingDocumentsError;
+      const existingStoragePaths = new Set((existingDocuments || []).map(document => document.storage_path));
+      const documentRows = pendingDocuments
+        .filter(document => !existingStoragePaths.has(document.storage_path))
         .map(document => ({
           application_id: data.id,
-          document_type: document.document_type || 'supporting_document',
+          document_type: document.document_type || 'national_id',
           storage_path: document.storage_path,
           original_filename: document.original_filename,
           mime_type: document.mime_type || null,
@@ -380,7 +467,7 @@ export const supabaseService = {
       return { success: true, data: { ...data, documents } };
     } catch (err) {
       console.warn('Supabase submitOrganizerApplication error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Could not submit organizer application.' };
+      return { success: false, error: getErrorMessage(err, 'Could not submit organizer application.') };
     }
   },
 
@@ -637,10 +724,20 @@ export const supabaseService = {
   async fetchOrganizerStaff(userId: string) {
     if (!isSupabaseConfigured) return { success: false, data: null, error: 'Supabase is not configured.' };
     try {
-      const { data, error } = await getSupabaseClient()
+      const client = getSupabaseClient();
+      const { data: events, error: eventsError } = await client
+        .from('events')
+        .select('id')
+        .eq('organizer_id', userId);
+      if (eventsError) throw eventsError;
+
+      const eventIds = (events || []).map(event => String(event.id));
+      if (!eventIds.length) return { success: true, data: [], error: null };
+
+      const { data, error } = await client
         .from('event_staff')
         .select('*, events(title)')
-        .eq('organizer_id', userId)
+        .in('event_id', eventIds)
         .order('created_at', { ascending: false });
       if (error) throw error;
       return { success: true, data, error: null };
@@ -748,7 +845,6 @@ export const supabaseService = {
       const { data, error } = await getSupabaseClient()
         .from('event_staff')
         .insert({
-          organizer_id: userId,
           event_id: staff.assignedEventId,
           name: staff.name,
           email: staff.email,
@@ -838,11 +934,8 @@ export const supabaseService = {
   // Orders and Inventory RPCs
   async createTicketOrder(params: {
     eventId: string;
-    tierId: string;
-    quantity: number;
-    customerName: string;
-    customerEmail: string;
-    customerPhone: string;
+    items: Array<{ ticketTypeId: string; quantity: number }>;
+    requestId: string;
   }) {
     if (!isSupabaseConfigured) {
       return { success: false, error: 'Supabase is not configured.' };
@@ -850,11 +943,11 @@ export const supabaseService = {
     try {
       const { data, error } = await getSupabaseClient().rpc('create_ticket_order', {
         p_event_id: params.eventId,
-        p_tier_id: params.tierId,
-        p_quantity: params.quantity,
-        p_customer_name: params.customerName,
-        p_customer_email: params.customerEmail,
-        p_customer_phone: params.customerPhone
+        p_items: params.items.map(item => ({
+          ticket_type_id: item.ticketTypeId,
+          quantity: item.quantity
+        })),
+        p_request_id: params.requestId
       });
       if (error) throw error;
       return { success: true, data };
@@ -864,15 +957,13 @@ export const supabaseService = {
     }
   },
 
-  async createPaymentAttempt(orderId: string, provider: 'paychangu' | 'airtel' | 'mpamba', amount: number) {
+  async createPaymentAttempt(orderId: string) {
     if (!isSupabaseConfigured) {
       return { success: false, error: 'Supabase is not configured.' };
     }
     try {
       const { data, error } = await getSupabaseClient().rpc('create_payment_attempt', {
-        p_order_id: orderId,
-        p_provider: provider,
-        p_amount: amount
+        p_order_id: orderId
       });
       if (error) throw error;
       return { success: true, data };
@@ -882,20 +973,43 @@ export const supabaseService = {
     }
   },
 
-  async claimPaychanguCheckout(checkoutId: string, orderId: string) {
+  async initiatePaychanguPayment(params: {
+    paymentId: string;
+    operator: 'airtel' | 'mpamba';
+    phone: string;
+    email: string;
+    fullName: string;
+  }) {
     if (!isSupabaseConfigured) {
       return { success: false, error: 'Supabase is not configured.' };
     }
     try {
-      const { data, error } = await getSupabaseClient().rpc('claim_paychangu_checkout', {
-        p_checkout_id: checkoutId,
-        p_order_id: orderId
+      const { data, error } = await getSupabaseClient().functions.invoke('paychangu-initiate', {
+        body: params
       });
       if (error) throw error;
+      if (data?.error) throw new Error(data.error);
       return { success: true, data };
     } catch (err: any) {
-      console.warn('claim_paychangu_checkout error:', err);
-      return { success: false, error: err.message };
+      console.warn('PayChangu initiation error:', err);
+      return { success: false, error: getErrorMessage(err, 'Could not start the mobile-money prompt.') };
+    }
+  },
+
+  async verifyPaychanguPayment(paymentId: string) {
+    if (!isSupabaseConfigured) {
+      return { success: false, error: 'Supabase is not configured.' };
+    }
+    try {
+      const { data, error } = await getSupabaseClient().functions.invoke('paychangu-status', {
+        body: { paymentId }
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      return { success: true, data };
+    } catch (err: any) {
+      console.warn('PayChangu verification error:', err);
+      return { success: false, error: getErrorMessage(err, 'Could not verify the mobile-money payment.') };
     }
   }
 };

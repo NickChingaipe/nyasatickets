@@ -42,8 +42,11 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     setTimeout(() => setFeedbackNotice(null), 3500);
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
+  const getStatusBadge = (ticket: TicketBooking) => {
+    if (ticket.status === 'pending_payment' && ticket.paymentStatus === 'failed') {
+      return <Badge variant="danger" className="text-[10px]">Payment Failed</Badge>;
+    }
+    switch (ticket.status) {
       case 'confirmed':
         return <Badge variant="success" className="text-[10px]">Confirmed Pass</Badge>;
       case 'pending_payment':
@@ -134,7 +137,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
 
                 <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    {getStatusBadge(ticket.status)}
+                    {getStatusBadge(ticket)}
                     <span className="text-[11px] font-mono text-[#d6bfe3]">
                       Ref: {ticket.referenceNumber}
                     </span>
@@ -162,6 +165,9 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       Qty: {ticket.quantity} · Total: MWK {ticket.totalMWK.toLocaleString()}
                     </span>
                   </div>
+                  {ticket.paymentNotice && (
+                    <p className="text-[11px] text-amber-200 pt-1">{ticket.paymentNotice}</p>
+                  )}
                 </div>
               </div>
 

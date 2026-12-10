@@ -114,14 +114,14 @@ const mapAdminApplication = (row: any): OrganizerApplication => ({
       size: `${Math.ceil(sizeBytes / 1024)} KB`,
       sizeBytes,
       type: document.mime_type || 'Document',
-      documentType: document.document_type || 'supporting_document',
+      documentType: document.document_type || 'national_id',
       uploadedAt: document.uploaded_at || '',
       fileUrl: document.signed_url || undefined,
       documentError: document.signed_url_error || undefined
     };
   }),
   status: row.status || 'submitted',
-  submittedAt: row.created_at || '',
+  submittedAt: row.submitted_at || row.created_at || '',
   reviewedAt: row.reviewed_at || undefined,
   reviewFeedback: row.admin_notes || row.review_feedback || undefined,
   reviewedBy: row.reviewed_by || undefined
