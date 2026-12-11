@@ -17,7 +17,7 @@ import { EventDetailsView } from './views/EventDetailsView';
 import { CheckoutModal } from './components/checkout/CheckoutModal';
 import { LegalModal } from './components/modals/LegalModal';
 import { AuthModal } from './components/auth/AuthModal';
-import { isSupabaseConfigured, supabaseService } from './lib/supabase';
+import { getSupabaseClient, isSupabaseConfigured, supabaseService } from './lib/supabase';
 import { EventItem, EventCategory, TicketBooking, TicketTier, UserProfile } from './types';
 import { toAppCategoryId } from './data/categories';
 import { CheckCircle2, X } from 'lucide-react';
@@ -183,6 +183,7 @@ export default function App() {
 
   // Authentication Modal State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalInitialMode, setAuthModalInitialMode] = useState<'signin' | 'signup' | 'recovery'>('signin');
   const [pendingAuthAction, setPendingAuthAction] = useState<
     { type: 'tab'; tab: NavTab } | { type: 'checkout'; event: EventItem; initialTier?: TicketTier } | null
   >(null);
@@ -414,6 +415,8 @@ export default function App() {
   };
 
   const handleChangeEmail = (email: string) => supabaseService.updateAuthEmail(email);
+  const handleChangePassword = (password: string) => supabaseService.changePassword(password);
+  const handleRequestPasswordReset = (email: string) => supabaseService.requestPasswordReset(email);
 
   const handleLogout = async () => {
     const result = await supabaseService.signOut();
@@ -432,6 +435,84 @@ export default function App() {
     setCurrentTab('overview');
     showToast('You have been logged out.');
   };
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    const clearUser = () => {
+      setUserProfile({
+        name: '', email: '', phone: '', city: '', avatar: '', role: 'customer',
+        isOrganizer: false, isAdmin: false, notificationEmail: true, notificationSms: true,
+        savedEventIds: [], preferredPayment: 'airtel_money'
+      });
+      setUserTickets([]);
+      setCheckoutData(null);
+    };
+
+    const syncSession = async (sessionUserId: string) => {
+      const [profile, role] = await Promise.all([
+        supabaseService.getProfile(sessionUserId),
+        supabaseService.getUserRole(sessionUserId)
+      ]);
+      if (!profile && role === null) return;
+
+      const session = await supabaseService.getCurrentSession();
+      if (!session?.user || session.user.id !== sessionUserId) return;
+      const row = profile || {};
+      const resolvedRole = role || 'customer';
+      const metadata = session.user.user_metadata || {};
+      const name = row.display_name || row.full_name || row.name || metadata.full_name || metadata.name || '';
+      const savedEventIds = row.saved_event_ids ?? metadata.saved_event_ids;
+      const preferredPaymentValue = row.preferred_payment ?? metadata.preferred_payment;
+
+      setUserProfile({
+        id: session.user.id,
+        name,
+        email: session.user.email || '',
+        phone: row.phone || (typeof metadata.phone === 'string' ? metadata.phone : ''),
+        city: row.city || (typeof metadata.city === 'string' ? metadata.city : ''),
+        avatar: name.substring(0, 2).toUpperCase(),
+        role: resolvedRole,
+        isOrganizer: resolvedRole === 'organizer',
+        isAdmin: resolvedRole === 'admin' || resolvedRole === 'super_admin',
+        bio: row.bio || (typeof metadata.bio === 'string' ? metadata.bio : ''),
+        notificationEmail: typeof row.notification_email === 'boolean'
+          ? row.notification_email
+          : typeof metadata.notification_email === 'boolean' ? metadata.notification_email : true,
+        notificationSms: typeof row.notification_sms === 'boolean'
+          ? row.notification_sms
+          : typeof metadata.notification_sms === 'boolean' ? metadata.notification_sms : false,
+        savedEventIds: Array.isArray(savedEventIds)
+          ? savedEventIds.filter((eventId): eventId is string => typeof eventId === 'string')
+          : [],
+        preferredPayment: preferredPaymentValue === 'tnm_mpamba' || preferredPaymentValue === 'card'
+          ? preferredPaymentValue
+          : 'airtel_money'
+      });
+      await loadCustomerTickets(session.user.id);
+    };
+
+    const { data } = getSupabaseClient().auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        clearUser();
+        return;
+      }
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthModalInitialMode('recovery');
+        setIsAuthModalOpen(true);
+      }
+      if (session?.user && (
+        event === 'SIGNED_IN'
+        || event === 'USER_UPDATED'
+        || event === 'TOKEN_REFRESHED'
+        || event === 'PASSWORD_RECOVERY'
+      )) {
+        void syncSession(session.user.id);
+      }
+    });
+
+    return () => data.subscription.unsubscribe();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -564,6 +645,8 @@ export default function App() {
                   userProfile={userProfile}
                   onUpdateProfile={handleUpdateProfile}
                   onChangeEmail={handleChangeEmail}
+                  onChangePassword={handleChangePassword}
+                  onRequestPasswordReset={handleRequestPasswordReset}
                   savedEvents={savedEventsList}
                   onSelectEvent={handleSelectEvent}
                   onToggleSaveEvent={handleToggleSaveEvent}
@@ -613,8 +696,10 @@ export default function App() {
       {/* 5. Authentication & Quick Role Switcher Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
+        initialMode={authModalInitialMode}
         onClose={() => {
           setIsAuthModalOpen(false);
+          setAuthModalInitialMode('signin');
           setPendingAuthAction(null);
         }}
         onLoginSuccess={async (profile) => {

@@ -4,6 +4,7 @@ import {
   MapPin, 
   Bookmark, 
   LogOut,
+  Lock,
   CheckCircle2
 } from 'lucide-react';
 import { EventItem, UserProfile } from '../types';
@@ -16,6 +17,8 @@ interface ProfileViewProps {
   userProfile: UserProfile;
   onUpdateProfile: (updated: Partial<UserProfile>) => Promise<boolean>;
   onChangeEmail: (email: string) => Promise<{ success: boolean; error?: string }>;
+  onChangePassword: (password: string) => Promise<{ success: boolean; error?: string }>;
+  onRequestPasswordReset: (email: string) => Promise<{ success: boolean; error?: string }>;
   savedEvents: EventItem[];
   onSelectEvent: (event: EventItem) => void;
   onToggleSaveEvent: (eventId: string, e: React.MouseEvent) => void;
@@ -26,6 +29,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   userProfile,
   onUpdateProfile,
   onChangeEmail,
+  onChangePassword,
+  onRequestPasswordReset,
   savedEvents,
   onSelectEvent,
   onToggleSaveEvent,
@@ -43,6 +48,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [notifySms, setNotifySms] = useState(userProfile.notificationSms);
 
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,6 +78,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
     setFeedbackNotice(`Profile details successfully updated.${emailNotice}`);
     setTimeout(() => setFeedbackNotice(null), 3000);
+  };
+
+  const handleChangePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (newPassword.length < 6) {
+      setFeedbackNotice('Your new password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFeedbackNotice('Passwords do not match.');
+      return;
+    }
+    setIsChangingPassword(true);
+    const result = await onChangePassword(newPassword);
+    setIsChangingPassword(false);
+    if (!result.success) {
+      setFeedbackNotice(result.error || 'Could not update your password.');
+      return;
+    }
+    setNewPassword('');
+    setConfirmPassword('');
+    setFeedbackNotice('Password updated successfully.');
+  };
+
+  const handleRequestPasswordReset = async () => {
+    const result = await onRequestPasswordReset(userProfile.email);
+    setFeedbackNotice(result.success
+      ? 'If an account exists for this email, a password reset link is on its way.'
+      : result.error || 'Could not send a password reset link.');
   };
 
   return (
@@ -235,6 +272,55 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </Button>
             </div>
           </form>
+      </div>
+
+      <div className="p-5 sm:p-6 rounded-3xl bg-[#170a1c] border border-[#301337] space-y-4">
+        <div className="border-b border-[#291030] pb-3">
+          <h2 className="text-base font-display font-bold text-white">Password and account recovery</h2>
+          <p className="text-xs text-[#9f8fa9]">Change your password or request a recovery email.</p>
+        </div>
+        <form onSubmit={handleChangePassword} className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="new-password" className="block text-[#a491ae] mb-1 font-medium">New password</label>
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8a7695]" />
+              <input
+                id="new-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={6}
+                required
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#200d27] border border-[#3b1747] text-white focus:outline-none focus:border-[#8b7bff]"
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="confirm-password" className="block text-[#a491ae] mb-1 font-medium">Confirm password</label>
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8a7695]" />
+              <input
+                id="confirm-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={6}
+                required
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#200d27] border border-[#3b1747] text-white focus:outline-none focus:border-[#8b7bff]"
+              />
+            </div>
+          </div>
+          <div className="sm:col-span-2 flex flex-wrap gap-2">
+            <Button variant="primary" size="sm" type="submit" disabled={isChangingPassword}>
+              {isChangingPassword ? 'Updating…' : 'Update password'}
+            </Button>
+            <Button variant="secondary" size="sm" type="button" onClick={() => void handleRequestPasswordReset()}>
+              Send recovery email
+            </Button>
+          </div>
+        </form>
       </div>
 
       {/* 3. Saved / Bookmarked Events Collection */}

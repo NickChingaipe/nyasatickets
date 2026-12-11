@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertCircle, Lock, Mail, UserRound, X } from 'lucide-react';
 import { Button } from '../common/Button';
 import { UserProfile } from '../../types';
@@ -6,6 +6,7 @@ import { getSupabaseClient, isSupabaseConfigured, supabaseService } from '../../
 
 interface AuthModalProps {
   isOpen: boolean;
+  initialMode?: 'signin' | 'signup' | 'recovery';
   onClose: () => void;
   onLoginSuccess: (profile: UserProfile) => void;
   onShowToast: (message: string) => void;
@@ -13,17 +14,29 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
+  initialMode = 'signin',
   onClose,
   onLoginSuccess,
   onShowToast
 }) => {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'recovery'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setErrorMsg(null);
+      setNotice(null);
+      setPassword('');
+      setConfirmPassword('');
+    }
+  }, [initialMode, isOpen]);
 
   if (!isOpen) return null;
 
@@ -134,6 +147,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setIsLoading(true);
     try {
       const client = getSupabaseClient();
+      if (mode === 'recovery') {
+        if (password.length < 6) {
+          throw new Error('Your new password must be at least 6 characters.');
+        }
+        if (password !== confirmPassword) {
+          throw new Error('Passwords do not match.');
+        }
+        const { data, error } = await client.auth.updateUser({ password });
+        if (error) throw error;
+        if (!data.user) throw new Error('We could not verify your account.');
+        await completeSignIn(data.user, data.user.email || '', 'Your password has been updated.');
+        return;
+      }
       if (mode === 'signin') {
         const { data, error } = await client.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -197,10 +223,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
             <div>
               <h2 id="auth-title" className="text-xl font-semibold text-white">
-                {mode === 'signin' ? 'Welcome back' : 'Create your account'}
+                {mode === 'signin' ? 'Welcome back' : mode === 'signup' ? 'Create your account' : 'Set a new password'}
               </h2>
               <p className="text-sm text-[#aa98b2] mt-0.5">
-                {mode === 'signin' ? 'Sign in to manage your tickets.' : 'A few details and you’re ready to go.'}
+                {mode === 'signin'
+                  ? 'Sign in to manage your tickets.'
+                  : mode === 'signup'
+                    ? 'A few details and you’re ready to go.'
+                    : 'Choose a strong password for your account.'}
               </p>
             </div>
           </div>
@@ -214,6 +244,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
+        {mode !== 'recovery' && (
+        <>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -263,6 +295,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             Create account
           </button>
         </div>
+        </>
+        )}
 
         {errorMsg && (
           <div role="alert" className="p-3 rounded-xl bg-rose-950/60 border border-rose-800 text-sm text-rose-200 flex items-start gap-2">
@@ -296,6 +330,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
+          {mode !== 'recovery' && (
           <div>
             <label htmlFor="auth-email" className="text-sm font-medium text-white block mb-1.5">Email address</label>
             <div className="relative">
@@ -312,9 +347,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               />
             </div>
           </div>
+          )}
 
           <div>
-            <label htmlFor="auth-password" className="text-sm font-medium text-white block mb-1.5">Password</label>
+            <label htmlFor="auth-password" className="text-sm font-medium text-white block mb-1.5">
+              {mode === 'recovery' ? 'New password' : 'Password'}
+            </label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8a7695]" />
               <input
@@ -341,8 +379,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
           </div>
 
+          {mode === 'recovery' && (
+            <div>
+              <label htmlFor="auth-confirm-password" className="text-sm font-medium text-white block mb-1.5">Confirm new password</label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8a7695]" />
+                <input
+                  id="auth-confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={6}
+                  required
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  placeholder="Repeat your new password"
+                  className="w-full pl-10 pr-3 py-3 rounded-xl bg-[#200b27] border border-[#49334f] text-white text-sm placeholder-[#7c6987] focus:outline-none focus:border-[#a78bfa]"
+                />
+              </div>
+            </div>
+          )}
+
           <Button type="submit" variant="primary" size="md" disabled={isLoading} className="w-full">
-            {isLoading ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'}
+            {isLoading
+              ? 'Please wait…'
+              : mode === 'signin'
+                ? 'Sign in'
+                : mode === 'signup'
+                  ? 'Create account'
+                  : 'Update password'}
           </Button>
         </form>
 

@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { toDatabaseCategorySlug } from '../data/categories';
+import { resolveUserRole } from './roles';
 
 const SUPABASE_URL = import.meta.env.SUPABASE_URL || '';
 const PUBLISHABLE_KEY = import.meta.env.PUBLISHABLE_KEY || '';
@@ -52,6 +53,26 @@ const getErrorMessage = (error: unknown, fallback: string): string => {
     return error.message;
   }
   return fallback;
+};
+
+const getFunctionErrorMessage = async (error: unknown, fallback: string): Promise<string> => {
+  if (typeof error === 'object' && error !== null && 'context' in error) {
+    const context = error.context;
+    if (context instanceof Response) {
+      try {
+        const body = await context.clone().json();
+        if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') {
+          return body.error;
+        }
+        if (typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string') {
+          return body.message;
+        }
+      } catch {
+        // Fall back to the Supabase Functions error when the response is not JSON.
+      }
+    }
+  }
+  return getErrorMessage(error, fallback);
 };
 
 /**
@@ -109,7 +130,6 @@ export const supabaseService = {
         .eq('user_id', userId)
         .maybeSingle();
       if (error) throw error;
-      if (data?.role === 'admin') return data.role;
 
       const { data: membership, error: membershipError } = await client
         .from('organizer_members')
@@ -120,7 +140,7 @@ export const supabaseService = {
         .limit(1)
         .maybeSingle();
       if (membershipError) throw membershipError;
-      return membership ? 'organizer' : data?.role || null;
+      return resolveUserRole(data?.role, Boolean(membership));
     } catch (err) {
       console.warn('Supabase getUserRole error:', err);
       return null;
@@ -194,6 +214,20 @@ export const supabaseService = {
     } catch (err) {
       console.warn('Supabase password update error:', err);
       return { success: false, error: err instanceof Error ? err.message : 'Password update failed.' };
+    }
+  },
+
+  async requestPasswordReset(email: string) {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' };
+    try {
+      const { error } = await getSupabaseClient().auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin
+      });
+      if (error) throw error;
+      return { success: true };
+    } catch (err) {
+      console.warn('Password reset request error:', err);
+      return { success: false, error: err instanceof Error ? err.message : 'Could not send a password reset link.' };
     }
   },
 
@@ -990,9 +1024,9 @@ export const supabaseService = {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       return { success: true, data };
-    } catch (err: any) {
+    } catch (err) {
       console.warn('PayChangu initiation error:', err);
-      return { success: false, error: getErrorMessage(err, 'Could not start the mobile-money prompt.') };
+      return { success: false, error: await getFunctionErrorMessage(err, 'Could not start the mobile-money prompt.') };
     }
   },
 
@@ -1007,9 +1041,9 @@ export const supabaseService = {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       return { success: true, data };
-    } catch (err: any) {
+    } catch (err) {
       console.warn('PayChangu verification error:', err);
-      return { success: false, error: getErrorMessage(err, 'Could not verify the mobile-money payment.') };
+      return { success: false, error: await getFunctionErrorMessage(err, 'Could not verify the mobile-money payment.') };
     }
   }
 };

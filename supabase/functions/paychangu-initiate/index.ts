@@ -109,8 +109,8 @@ Deno.serve(async (request) => {
       },
       body: JSON.stringify({
         mobile,
-        mobile_money_operator_ref: operatorReferences[body.operator],
-        amount: String(payment.amount),
+        mobile_money_operator_ref_id: operatorReferences[body.operator],
+        amount: Number(payment.amount),
         charge_id: payment.provider_tx_ref,
         email: body.email.trim(),
         first_name: firstName,

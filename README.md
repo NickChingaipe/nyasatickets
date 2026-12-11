@@ -114,6 +114,8 @@ Replace `YOUR_TEST_SECRET` locally with the PayChangu test secret. Do not commit
 | `npm run build` | Create a production build in `dist` |
 | `npm run preview` | Preview the production build |
 | `npm run lint` | Run the TypeScript type checker |
+| `npm run test:roles` | Run role precedence unit tests |
+| `npm run test:auth` | Run Supabase pgTAP auth and RLS integration tests |
 
 ## Project Structure
 

@@ -48,5 +48,20 @@ export const getPayChanguSecret = () => {
 export const getProviderError = (body: unknown, fallback: string) => {
   if (typeof body !== 'object' || body === null) return fallback;
   const data = body as Record<string, unknown>;
-  return typeof data.message === 'string' ? data.message : fallback;
+  if (typeof data.message === 'string') return data.message;
+  if (typeof data.error === 'string') return data.error;
+
+  const errors = data.errors;
+  if (typeof errors === 'object' && errors !== null) {
+    const messages = Object.entries(errors as Record<string, unknown>)
+      .flatMap(([field, value]) => {
+        const details = Array.isArray(value) ? value : [value];
+        return details
+          .filter((detail): detail is string => typeof detail === 'string')
+          .map(detail => `${field}: ${detail}`);
+      });
+    if (messages.length) return messages.join('; ');
+  }
+
+  return fallback;
 };
